@@ -90,6 +90,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
   if (!isTauri() || !/Mac|Linux|Win/i.test(navigator.platform)) return;
   const { agents, host } = ctx;
   const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${TYPE_ID}`;
+  const readFile = host.readFile?.bind(host);
   const calls = nativeHost(host);
   // Built once: history read through it is kept for it, shared by Activity
   // and Usage.
@@ -467,7 +468,10 @@ export const apply: PluginModule["apply"] = (ctx) => {
       inherited: (agent) =>
         agent.protection
           ? Promise.resolve([])
-          : claudeInherited(host.readFile?.bind(host)),
+          : claudeInherited(
+              readFile,
+              (agent.config as { workspace?: string }).workspace,
+            ),
     },
     ...claudeRun(runtime, async (signal, agent) => {
       // A remote target runs Recommended on its own default.

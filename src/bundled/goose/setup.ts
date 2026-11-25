@@ -14,12 +14,12 @@ import type {
   Models,
 } from "../../features/agents/service";
 import {
-  configExtensions,
   GooseProcess,
   REQUEST_TIMEOUT_MS,
   type Choice,
   type GooseHost,
 } from "./goose";
+import { nativeSnapshot } from "./mcp-print";
 import { values } from "../../features/agent-harness/acp/options";
 import type { ConfigValue } from "../../features/agent-harness/acp/session";
 
@@ -692,13 +692,10 @@ export class GooseSetup {
     }));
   }
 
-  /** The extensions goose's own config loads, which its agents run too. */
+  /** The extensions goose's own config loads, which its agents run too,
+   * and their print. */
   inheritedMcp() {
-    return this.with(async (goose) =>
-      (await configExtensions(goose))
-        .filter((e) => e.enabled)
-        .map((e) => ({ name: e.configKey, source: "From your goose config" })),
-    );
+    return this.with((goose) => nativeSnapshot(goose));
   }
   private with<T>(
     run: (goose: GooseProcess, cwd: string) => Promise<T>,

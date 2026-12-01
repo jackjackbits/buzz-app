@@ -11,6 +11,7 @@ import type {
   HostProcessOptions,
 } from "../../host/service";
 import { optionState } from "./options";
+import { mcpFailureNote } from "../../agents/mcp-servers";
 import { AcpSession, type ConfigOptions } from "./session";
 import { allow, errorMessage, HintedError } from "./steps";
 import type {
@@ -24,6 +25,9 @@ import type {
   ToolServer,
 } from "./types";
 
+/** `prompt`, then what the agent is told of its failed MCP servers. */
+const withNote = (prompt: string, note: string) =>
+  prompt && note ? `${prompt}\n\n${note}` : prompt;
 /** The Buzz tools that answer where people see it. A read, or a send that
  * failed, still leaves the harness's text to post. */
 const ANSWERS = new Set<string>([...MESSAGE_TOOLS, "edit", "react"]);
@@ -414,6 +418,8 @@ export class AcpProcess {
     let opened: ConfigOptions;
     const timeout = launch.untimed ? undefined : REQUEST_TIMEOUT_MS;
     let off: readonly string[] = [];
+    // The agent's servers it sent: a failure of any other name is goose's.
+    let sent = new Set<string>();
     try {
       // Replayed history arrives before the answer, while the session is
       // not yet in `sessions`, so none of it reaches the session.
@@ -429,6 +435,7 @@ export class AcpProcess {
         launch.mcp && !launch.mcp.strict
           ? launch.mcp.servers.filter((s) => !inherited.has(s.name))
           : [];
+      sent = new Set(own.map((s) => s.name));
       const mcpServers = [...own, ...(buzz ? [buzz] : [])];
       off = launch.mcp?.strict
         ? []
@@ -472,6 +479,17 @@ export class AcpProcess {
       void server?.close();
       throw error;
     }
+    // goose says which servers failed as it opens the session.
+    const results = (opened as { _meta?: { extensionResults?: unknown } })._meta
+      ?.extensionResults;
+    const failed = Array.isArray(results)
+      ? Object.fromEntries(
+          results
+            .filter((r) => r?.success === false && sent.has(r.name))
+            .map((r) => [r.name, String(r.error ?? "unknown error")]),
+        )
+      : {};
+    const mcpNote = mcpFailureNote(launch.mcp?.onFailures?.(failed) ?? {});
     session = new AcpSession(
       this,
       sessionId,
@@ -481,8 +499,13 @@ export class AcpProcess {
       // keeps its saved provider), so its first turn puts it on the choice.
       load === undefined ? { provider, model: "" } : { ...SAVED },
       // A resumed conversation already opens with it.
-      prompting && !standard && load === undefined ? systemPrompt : "",
+      prompting && load === undefined
+        ? standard
+          ? mcpNote
+          : withNote(systemPrompt, mcpNote)
+        : "",
     );
+    session.mcpNote = mcpNote;
     session.offer(opened);
     session.named = named;
     session.state = optionState(opened.configOptions);
@@ -498,7 +521,7 @@ export class AcpProcess {
         await hooks.systemPrompt(
           this,
           sessionId,
-          systemPrompt,
+          withNote(systemPrompt, mcpNote),
           launch.replacePrompt,
           launch.untimed,
         );
@@ -522,7 +545,7 @@ export class AcpProcess {
     await this.hooks.systemPrompt?.(
       this,
       session.id,
-      systemPrompt,
+      withNote(systemPrompt, session.mcpNote),
       undefined,
       untimed,
     );

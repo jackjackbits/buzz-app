@@ -223,19 +223,22 @@ export type SavedConversation = Conversation &
 const STOP_WAIT_MS = 5_000;
 /** An agent's own `claude` asks for the device's environment variables and
  * that agent's; its pinned protected copy never does. A spare, started for no
- * agent yet, asks with none named and gets the device's alone. */
+ * agent yet, asks with none named and gets the device's alone. It keeps the
+ * `mcpSlots` it asks for, whose values it reads from its environment. */
 const agentEnv = (
   id: string,
   options: Parameters<Spawn>[1],
   agent?: AgentKey,
-) =>
-  id === "claude"
-    ? {
-        ...options,
-        secrets: [...(options?.secrets ?? []), "agent-env" as const],
-        ...(agent && { envAgent: pubkeyOf(agent) }),
-      }
-    : options;
+) => {
+  if (id !== "claude") return options;
+  const { mcpSlots, ...rest } = options ?? {};
+  return {
+    ...rest,
+    secrets: [...(options?.secrets ?? []), "agent-env" as const],
+    ...(agent && { envAgent: pubkeyOf(agent) }),
+    ...(agent && mcpSlots?.length && { mcpSlots }),
+  };
+};
 const CONVERSATION_READ_TIMEOUT_MS = 4_000;
 const CHAT = [9, 40002];
 

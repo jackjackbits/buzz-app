@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { DOC_BODY_PAGE } from "./model";
 import { DocHistoryMenu, DocSharing } from "./DocDialogs";
 import { formatPublicKey } from "../../shared/identity/public-key";
 import {
@@ -80,7 +81,7 @@ it("retries history, pages the open submenu, and selects with the retained offse
   await userEvent.click(
     await screen.findByRole("menuitem", { name: /Older plan/ }),
   );
-  expect(onSelect).toHaveBeenCalledWith(doc.revision, 100);
+  expect(onSelect).toHaveBeenCalledWith(doc.revision, DOC_BODY_PAGE);
   await waitFor(() =>
     expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
   );

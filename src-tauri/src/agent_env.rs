@@ -386,6 +386,11 @@ impl AgentEnv {
     /// or the store can't be written. The saved list is read only when a row
     /// keeps its value, so a full save replaces a damaged one.
     pub(crate) async fn set(&self, rows: Vec<Row>) -> Result<(), String> {
+        let checked = self.check(rows).await?;
+        self.write(checked).await
+    }
+    /// The list `rows` make and its stored text, or why it can't be saved.
+    async fn check(&self, rows: Vec<Row>) -> Result<(List, Zeroizing<String>), String> {
         let current = if rows.iter().any(|row| row.value.is_none()) {
             self.load().await?
         } else {
@@ -417,6 +422,9 @@ impl AgentEnv {
         if text.encode_utf16().count() * 2 > SIZE_LIMIT {
             return Err("These variables are too long to save. Shorten or remove some.".into());
         }
+        Ok((next, text))
+    }
+    async fn write(&self, (next, text): (List, Zeroizing<String>)) -> Result<(), String> {
         let mut list = self.list.lock().await;
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || store.replace(&text))
@@ -706,13 +714,13 @@ impl AgentEnvs {
             blocking(move || read_index(&**index)).await?
         };
         // Every item this save writes is in the index first.
-        let added: Vec<_> = by_slot
+        let mut added: std::collections::BTreeSet<_> = by_slot
             .iter()
             .filter(|(slot, (rows, _))| !rows.is_empty() && !slots.contains(*slot))
             .map(|(slot, _)| slot.clone())
             .collect();
         if !added.is_empty() {
-            slots.extend(added);
+            slots.extend(added.iter().cloned());
             let (index, slots) = (index.clone(), slots.clone());
             blocking(move || write_index(&**index, &slots)).await?;
         }
@@ -737,14 +745,27 @@ impl AgentEnvs {
                 let (index, slots) = (index.clone(), slots.clone());
                 blocking(move || write_index(&**index, &slots)).await?;
             } else {
-                list.set(next).await.map_err(|error| {
-                    if error.contains("too long") {
-                        "This server's values are too long to save. Shorten them.".into()
-                    } else {
-                        error
+                // A refused list writes nothing, so the slots this save
+                // added and hasn't written leave the index again: a retry
+                // can't fill it with empty slots.
+                let checked = match list.check(next).await {
+                    Ok(checked) => checked,
+                    Err(error) => {
+                        for slot in &added {
+                            slots.remove(slot);
+                        }
+                        let (index, slots) = (index.clone(), slots.clone());
+                        blocking(move || write_index(&**index, &slots)).await?;
+                        return Err(if error.contains("too long") {
+                            "This server's values are too long to save. Shorten them.".into()
+                        } else {
+                            error
+                        });
                     }
-                })?;
+                };
+                list.write(checked).await?;
             }
+            added.remove(&slot);
         }
         Ok(())
     }

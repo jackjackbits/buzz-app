@@ -386,6 +386,57 @@ async fn a_long_value_survives_a_move_to_a_new_slot() {
     );
 }
 
+/// A value too long to save leaves no slot behind in the index, however
+/// often it's retried in a new slot.
+#[tokio::test]
+async fn a_too_long_value_leaves_no_slot() {
+    let (envs, stores) = envs();
+    let index = || stored(&stores, &format!("mcp:{ADA}")).unwrap_or_default();
+    envs.mcp_set(ADA, vec![set(&mcp_name(SLOT_A, "X"), "ok")], vec![], || {
+        Ok(true)
+    })
+    .await
+    .unwrap();
+    let before = index();
+    for slot in [SLOT_B, SLOT_B] {
+        assert!(envs
+            .mcp_set(
+                ADA,
+                vec![set(&mcp_name(slot, "X"), &"t".repeat(SIZE_LIMIT))],
+                vec![],
+                || Ok(true),
+            )
+            .await
+            .is_err());
+        assert_eq!(index(), before);
+    }
+    assert!(!index().contains(SLOT_B));
+    assert_eq!(envs.mcp_values(ADA).await.unwrap().len(), 1);
+}
+
+/// A refused value leaves none of the save's new slots behind, even ones
+/// that come after it.
+#[tokio::test]
+async fn a_refused_value_leaves_no_new_slot() {
+    let (envs, stores) = envs();
+    let index = || stored(&stores, &format!("mcp:{ADA}")).unwrap_or_default();
+    let before = index();
+    assert!(envs
+        .mcp_set(
+            ADA,
+            vec![
+                set(&mcp_name(SLOT_A, "X"), "nul\0"),
+                set(&mcp_name(SLOT_B, "X"), "ok"),
+            ],
+            vec![],
+            || Ok(true),
+        )
+        .await
+        .is_err());
+    assert_eq!(index(), before);
+    assert!(envs.mcp_values(ADA).await.unwrap().is_empty());
+}
+
 /// A slot is in the index before its item is written, so an item the
 /// index doesn't list never exists; a failed index write writes no value.
 #[tokio::test]

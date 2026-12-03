@@ -110,12 +110,7 @@ import {
   unconfirmedAgentEvent,
 } from "./native";
 import type { AgentKey } from "./membership";
-import {
-  newGeneration,
-  setAttention,
-  type AgentRecord,
-  type TimerProgress,
-} from "./store";
+import { setAttention, type AgentRecord, type TimerProgress } from "./store";
 import {
   fenceTimer,
   revisionOf,
@@ -3597,7 +3592,7 @@ export class AgentRunners {
       ...state,
       used: state.used + 1,
       nextDue: nextOccurrence(timer, now),
-      generation: state.generation ?? newGeneration(),
+      generation: state.generation ?? `legacy-${state.armedAt}`,
     };
     return {
       progress: { ...changed, [slug]: { seen: timers[slug], next: ran } },
@@ -3795,6 +3790,20 @@ export class AgentRunners {
       return;
     }
     const { object } = fence;
+    const route = record.retryOf ? record.route : timerRoute(object.value);
+    if (route.channel) {
+      const member = this.host.member(agent, { tags: [["h", route.channel]] });
+      if (member === undefined) {
+        runner.parked.add(entry.id);
+        return;
+      }
+      if (!member) {
+        void this.host.wakes
+          .cancel(agent.key, entry.id, "unavailable")
+          .catch((error) => console.warn("A voided wake was kept", error));
+        return;
+      }
+    }
     const ran = this.countTimerOccurrence(agent.key, timer, fence.state);
     const queue = () => {
       if (this.inflight.has(entry.id)) return;
@@ -3805,15 +3814,13 @@ export class AgentRunners {
     };
     const revision = revisionOf(object.value);
     if (revision === timer.revision) return void queue();
-    void this.host.wakes
-      .revise(agent.key, entry.id, revision, timerRoute(object.value))
-      .then(
-        (revised) => revised && queue(),
-        (error) => {
-          console.warn("An edited timer's wake was not saved", error);
-          runner.parked.add(entry.id);
-        },
-      );
+    void this.host.wakes.revise(agent.key, entry.id, revision, route).then(
+      (revised) => revised && queue(),
+      (error) => {
+        console.warn("An edited timer's wake was not saved", error);
+        runner.parked.add(entry.id);
+      },
+    );
   }
 
   private restoreTimerProgress(agent: Agent, timer: TimerOccurrence) {
@@ -4727,7 +4734,11 @@ export class AgentRunners {
           sourceCompleted(this.host.record(agent.key).sourceRuns, object)
         )
           await this.completeSource(agent.key, object);
-        if (trigger.type === "timer")
+        if (trigger.type === "timer") {
+          if (job.occurrence) {
+            const entry = this.host.wakes.entry(agent.key, job.occurrence.id);
+            if (!entry || stateOf(entry) !== "completed") return;
+          }
           await this.host.change(agent.key, (record) =>
             record.attention[object.slug] === object &&
             timerSpent(
@@ -4742,6 +4753,7 @@ export class AgentRunners {
               ? setAttention(record, object.slug, null)
               : record,
           );
+        }
       })
       .catch((error) =>
         console.warn("Completed subscription was not removed", error),

@@ -261,7 +261,7 @@ type StartReply = {
   receipt?: { executionTurnId?: string };
 };
 class WakeUndelivered extends Error {}
-class KeyedRefused extends Refused {}
+class WakeRefused extends Refused {}
 /** A keyed wake that cannot go where its key says: it fails closed. */
 class KeyedConflict extends Error {}
 type TextRequest = Request & { event: EventData; adopted?: never };
@@ -2979,11 +2979,17 @@ export class CodexRuntime {
                 )
                   throw new WakeUndelivered();
                 request.accepted?.();
-                await active.rpc.request("turn/steer", {
-                  threadId: active.threadId,
-                  expectedTurnId: active.turnId,
-                  input: steerInput,
-                });
+                await active.rpc
+                  .request("turn/steer", {
+                    threadId: active.threadId,
+                    expectedTurnId: active.turnId,
+                    input: steerInput,
+                  })
+                  .catch((error: unknown) => {
+                    if (request.dispatching && error instanceof Refused)
+                      throw new WakeRefused(error.message);
+                    throw error;
+                  });
                 request.received?.({
                   ...(threadId ? { threadId } : {}),
                   ...(active.turnId ? { turnId: active.turnId } : {}),
@@ -3043,7 +3049,7 @@ export class CodexRuntime {
               }
               // A refused steer took nothing in, so its notes are the next turn's.
               if (error instanceof Refused) restoreNotes(request);
-              if (request.wake?.keyed) {
+              if (request.wake?.keyed || error instanceof WakeRefused) {
                 this.dropKeyed(request, key, error);
                 request.failActivity(message(error));
                 request.answered();
@@ -4338,7 +4344,7 @@ export class CodexRuntime {
     }
     // Admitted to its thread's queue: the input went in.
     if (outcome.reason === "pending" && receipt) request.received?.(ids);
-    if (outcome.reason === "refused") throw new KeyedRefused(outcome.detail);
+    if (outcome.reason === "refused") throw new WakeRefused(outcome.detail);
     if (outcome.reason === "conflict")
       this.dropKeyed(
         request,
@@ -4403,7 +4409,7 @@ export class CodexRuntime {
         "Needs attention",
         `A plugin's wake was not delivered and will not be retried: ${error.message}`,
       );
-    } else if (error instanceof KeyedRefused) {
+    } else if (error instanceof WakeRefused) {
       request.dropWake?.("refused");
     } else if (!(error instanceof WakeUndelivered)) {
       request.dropWake?.("unavailable");
@@ -4557,6 +4563,13 @@ export class CodexRuntime {
           threadId,
           excludeTurns: true,
         });
+      if (this.target && saved?.pending && saved.protection === undefined)
+        throw Object.assign(
+          new Error(
+            "The previous Codex session could not be verified. Start a new session to continue.",
+          ),
+          { code: "EXECUTION_SESSION_RESET_REQUIRED" },
+        );
       if (this.target && existing && !resuming)
         throw Object.assign(
           new Error(
@@ -5020,8 +5033,10 @@ export class CodexRuntime {
               return reply;
             });
         const turn = await starting.catch(async (error: unknown) => {
-          if (error instanceof KeyedRefused)
-            this.dropKeyed(request, key, error);
+          const refused =
+            error instanceof WakeRefused ||
+            (!wakeId && request.dispatching && error instanceof Refused);
+          if (refused) request.dropWake?.("refused");
           if (error instanceof Refused) {
             if (!active.turnId) turnMayBeRunning = false;
             if (this.target && !resuming) {
@@ -5030,7 +5045,9 @@ export class CodexRuntime {
               entry.saved = kept;
             }
           }
-          throw error;
+          throw refused && !(error instanceof WakeRefused)
+            ? new WakeRefused(message(error))
+            : error;
         });
         if (!turn) {
           request.answered();
@@ -5134,7 +5151,7 @@ export class CodexRuntime {
       }
     } catch (error) {
       turnFailed = true;
-      if (request.wake?.keyed && !(error instanceof KeyedRefused))
+      if (request.wake?.keyed && !(error instanceof WakeRefused))
         this.dropKeyed(request, key, error);
       // Refused before any turn began, it took nothing in.
       if (error instanceof Refused && !active.turnId) restoreNotes(request);

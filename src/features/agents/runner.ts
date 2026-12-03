@@ -4433,7 +4433,7 @@ export class AgentRunners {
     runner.running = true;
     const waitingInterests = new Set<string>();
     let wakesTried = false;
-    while (this.runners.get(runner.key) === runner) {
+    drain: while (this.runners.get(runner.key) === runner) {
       const agent = this.host.ready(runner.key);
       if (agent) delete runner.changed;
       const type = runner.type;
@@ -4536,6 +4536,7 @@ export class AgentRunners {
           ) {
             await this.recoverWakeNotice(runner, entry);
             this.host.interrupted.changed();
+            continue drain;
           }
         }
       }

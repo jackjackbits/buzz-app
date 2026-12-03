@@ -22946,6 +22946,7 @@ describe("full external agent access", () => {
           schema: { type: "string", enum: ["calm", "busy"] },
           read: () => ({ value: mood }),
           write,
+          subscribe: () => () => {},
         },
       ]),
     });
@@ -25754,6 +25755,7 @@ describe("Buzz settings", () => {
         schema: { type: "string", enum: ["calm", "busy"] },
         read: () => ({ value }),
         write,
+        subscribe: () => () => {},
       },
     ]);
     return { deviceSettings, write };

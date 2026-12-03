@@ -136,6 +136,8 @@ export function createServices() {
   const notices = new NoticesService(ctx);
   new SubjectLiftService(ctx);
   ctx.provide("ui", pluginUi);
+  const settings = deviceSettings(appearance);
+  ctx.provide("deviceSettings", settings);
   const accountActions = new AccountActionsService(ctx);
   const conversation = new ConversationService(ctx);
   const settingsCards = new SettingsCardsService(ctx);
@@ -193,7 +195,7 @@ export function createServices() {
     localActivity,
     decisions,
     undefined,
-    deviceSettings(appearance),
+    settings,
   );
   ctx.effect(() =>
     localAgents.bind({

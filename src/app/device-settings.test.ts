@@ -15,7 +15,7 @@ const set = (
   value: unknown,
 ) => settings.set(key, value);
 
-it("offers appearance and the message and agent preferences, and nothing else", () => {
+it("offers appearance, clock, names and the message and agent preferences, and nothing else", () => {
   const appearance = createAppearance(window);
   expect(
     deviceSettings(appearance)
@@ -26,7 +26,13 @@ it("offers appearance and the message and agent preferences, and nothing else", 
     { key: "appearance.interface_size", value: 100, saved: true },
     { key: "appearance.accent", value: "citrus", saved: true },
     { key: "appearance.vibe", value: "low", saved: true },
+    { key: "appearance.message_width", value: "narrow", saved: true },
     { key: "conversations.message_density", value: "default", saved: true },
+    { key: "clock.hour_cycle", value: "system", saved: true },
+    { key: "clock.seconds", value: false, saved: true },
+    { key: "clock.message_timestamps", value: "show", saved: true },
+    { key: "clock.local_time_details", value: true, saved: true },
+    { key: "people.show_by", value: "username", saved: true },
     { key: "conversations.thread_placement", value: "inline", saved: true },
 
     {
@@ -74,9 +80,9 @@ it("changes appearance as its own controls do: live, saved and announced", () =>
   expect(
     deviceSettings(next)
       .list()
-      .slice(0, 5)
+      .slice(0, 6)
       .map(({ value }) => value),
-  ).toEqual(["dark", 120, "cobalt", "high", "compact"]);
+  ).toEqual(["dark", 120, "cobalt", "high", "narrow", "compact"]);
   next.dispose();
 });
 
@@ -191,5 +197,59 @@ it("changes the message and agent preferences through their own setters", () => 
   ])
     expect(set(settings, key, settings.get(key).value).saved).toBe(true);
   for (const event of events) window.removeEventListener(event, changed);
+  appearance.dispose();
+});
+
+it("changes message width, the clock and names through their own setters", () => {
+  const appearance = createAppearance(window);
+  const settings = deviceSettings(appearance);
+  expect(set(settings, "appearance.message_width", "wide").value).toBe("wide");
+  expect(
+    document.documentElement.style.getPropertyValue("--buzz-message-width"),
+  ).toBe("78rem");
+  expect(set(settings, "clock.hour_cycle", "h23").value).toBe("h23");
+  expect(set(settings, "clock.seconds", true).value).toBe(true);
+  expect(set(settings, "clock.message_timestamps", "hide-solo").value).toBe(
+    "hide-solo",
+  );
+  expect(set(settings, "clock.local_time_details", false).value).toBe(false);
+  expect(JSON.parse(localStorage.getItem("buzz-clock.v1") ?? "{}")).toEqual({
+    hourCycle: "h23",
+    seconds: true,
+    messageTimestamps: "hide-solo",
+    localTimeDetails: false,
+  });
+  expect(set(settings, "people.show_by", "full-name").value).toBe("full-name");
+  expect(localStorage.getItem("buzz-name-preference.v1")).toBe("full-name");
+  expect(() => set(settings, "clock.hour_cycle", "24")).toThrow(
+    /clock.hour_cycle takes/,
+  );
+  // Leave the module-level clock as a fresh launch would find it.
+  set(settings, "clock.hour_cycle", "system");
+  set(settings, "clock.seconds", false);
+  set(settings, "clock.message_timestamps", "show");
+  set(settings, "clock.local_time_details", true);
+  set(settings, "people.show_by", "username");
+  appearance.dispose();
+});
+
+it("tells a subscriber about changes from the registry and from each owner", () => {
+  const appearance = createAppearance(window);
+  const settings = deviceSettings(appearance);
+  const changed = vi.fn();
+  const stop = settings.subscribe(changed);
+  set(settings, "appearance.accent", "iris");
+  expect(changed).toHaveBeenCalledTimes(1);
+  // The Settings page calls the owners directly, not the registry.
+  appearance.setMode("dark");
+  expect(changed).toHaveBeenCalledTimes(2);
+  set(settings, "clock.seconds", true);
+  set(settings, "people.show_by", "full-name");
+  set(settings, "conversations.autocorrect", true);
+  expect(changed).toHaveBeenCalledTimes(5);
+  stop();
+  set(settings, "clock.seconds", false);
+  set(settings, "people.show_by", "username");
+  expect(changed).toHaveBeenCalledTimes(5);
   appearance.dispose();
 });

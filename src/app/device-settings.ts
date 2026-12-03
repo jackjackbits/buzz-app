@@ -5,6 +5,8 @@ import { followUpBehaviorSetting } from "../features/messages/follow-up-preferen
 import { rememberAgentsSetting } from "../features/messages/mention-preferences";
 import { threadPlacementSetting } from "../features/messages/thread-preferences";
 import { unreadFirstSetting } from "../features/search/unread-first-preference";
+import { namePreferenceSetting } from "../features/profiles/name-preference";
+import { clockSettings } from "../shared/clock-preference";
 import { createDeviceSettings } from "../shared/device-settings";
 import type { Appearance } from "../shared/theme/service";
 import { appearanceSettings } from "../shared/theme/settings";
@@ -17,6 +19,8 @@ import { appearanceSettings } from "../shared/theme/settings";
 export const deviceSettings = (appearance: Appearance) =>
   createDeviceSettings([
     ...appearanceSettings(appearance),
+    ...clockSettings,
+    namePreferenceSetting,
     threadPlacementSetting,
     detailsDisplaySetting,
     followUpBehaviorSetting,
@@ -25,3 +29,14 @@ export const deviceSettings = (appearance: Appearance) =>
     rememberAgentsSetting,
     unreadFirstSetting,
   ]);
+
+export type PluginDeviceSettings = ReturnType<typeof deviceSettings>;
+
+declare module "@deepseek-ai/cordis" {
+  interface Context {
+    /** The same settings to plugins: `list`, `get`, `set` and `subscribe`.
+     * Read with `ctx.reflect.get("deviceSettings")` so older hosts return
+     * `undefined`. */
+    deviceSettings?: PluginDeviceSettings;
+  }
+}

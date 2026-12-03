@@ -6818,7 +6818,13 @@ export class AgentsService extends Service implements Agents {
         subject &&
         isSynced(this.configStore, binding[side]) &&
         applies(side) &&
-        changes(side, agent, config, this.configStore.state(subject).head)
+        changes(
+          side,
+          agent,
+          config,
+          this.configStore.state(subject).head,
+          identity.owner,
+        )
       );
     });
     if (!edited.length) return;

@@ -123,13 +123,23 @@ const emptyList = (value: unknown) => {
   return !!list && !list.servers.length && !list.disabledInherited.length;
 };
 
-/** Whether saving `config` would change the side's head. */
+/** Whether saving `config` would change the side's head. An MCP list saved
+ * over a revision `owner` didn't sign always does: only the owner's own
+ * revision starts the list, even one with the same content. */
 export function changes(
   side: Side,
   agent: ConfigAgent,
   config: object,
-  head?: RelayEvent,
+  head: RelayEvent | undefined,
+  owner: string,
 ) {
+  if (
+    side === "settings" &&
+    (config as { mcpServers?: unknown }).mcpServers !== undefined &&
+    head &&
+    head.pubkey !== owner
+  )
+    return true;
   const next = fields(side, agent, config, head);
   return JSON.stringify({ ...headFields(head), ...next }) !== head?.content;
 }
@@ -680,7 +690,7 @@ export function agentConfigs(
         const opened = side in base ? (base[side] ?? null) : undefined;
         if (opened === undefined) continue;
         const head = store.state(local.subject).head;
-        if (head?.id === opened && !changes(side, agent, config, head))
+        if (head?.id === opened && !changes(side, agent, config, head, owner))
           continue;
         results[side] = await writer.save(
           local,

@@ -15,7 +15,12 @@ import {
   artifactTemplate,
   type SnapshotRead,
 } from "./agent-config-artifacts";
-import { agentConfigs, type ConfigAgent, fields } from "./community-config";
+import {
+  agentConfigs,
+  changes,
+  type ConfigAgent,
+  fields,
+} from "./community-config";
 import { type ConfigFeed, createConfigSync } from "./config-sync";
 import { createConfigWriter } from "./config-writes";
 import { memoryStorage } from "./test-fakes";
@@ -818,6 +823,46 @@ describe("saving and History", () => {
     const reset = f.heads.get(d);
     expect(reset?.pubkey).toBe(getPublicKey(key));
     expect(JSON.parse(reset?.content ?? "{}")).not.toHaveProperty("mcpServers");
+  });
+
+  it("resets over another member's revision that carries no list, with an owner revision", async () => {
+    const typed = {
+      ...agent,
+      schema: { model: "string" },
+      config: { instructions: "local text", model: "a" },
+    } as const;
+    const reset = {
+      ...typed.config,
+      mcpServers: { servers: [], disabledInherited: [] },
+    };
+    const owner = getPublicKey(key);
+    const opened = await created("text");
+    // Its content is exactly what a Reset would publish, no list at all, so
+    // only its signer tells the two apart.
+    for (const [signer, publishes] of [
+      [generateSecretKey(), true],
+      [key, false],
+    ] as const) {
+      const head = sign(
+        artifactTemplate({
+          channel,
+          type: "buzz.agent.settings",
+          d: await artifactD("buzz.agent.settings", channel),
+          op: "update",
+          prev: opened.id,
+          title: "Agent settings",
+          content: JSON.stringify({
+            version: 1,
+            agentType: typed.type,
+            settings: { model: "a" },
+          }),
+        }),
+        signer,
+      );
+      expect(changes("settings", typed, reset, head, owner)).toBe(publishes);
+      // A save that leaves the list out keeps the head as it was.
+      expect(changes("settings", typed, typed.config, head, owner)).toBe(false);
+    }
   });
 
   it("saves only a changed side, on the head the editor opened", async () => {

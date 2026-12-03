@@ -155,7 +155,10 @@ function deferred<T>() {
   return { promise, resolve };
 }
 const runtimes: CodexRuntime[] = [];
+/** More servers `config/read` lists beside `company.tools`. */
+const ownServers: Record<string, unknown> = {};
 afterEach(() => {
+  for (const name of Object.keys(ownServers)) delete ownServers[name];
   env.own.clear();
   env.unknown.clear();
   for (const runtime of runtimes) runtime.dispose();
@@ -301,6 +304,7 @@ function fixture(
                 enabled: true,
                 url: null,
               },
+              ...ownServers,
             },
           },
         };
@@ -3426,6 +3430,37 @@ it("starts and resumes a thread with the owner's MCP servers through the saved s
   expect(f.starts()[0]?.params).not.toHaveProperty(
     "additionalContext.buzz\\.mcp",
   );
+});
+it("starts an agent server named like a Codex config server that's turned off", async () => {
+  const f = fixture();
+  ownServers["off-tools"] = { command: "off-tool", enabled: false, url: null };
+  const mcpServers = {
+    servers: [
+      {
+        name: "off-tools",
+        enabled: true,
+        slot: "0000000000000001",
+        transport: "stdio",
+        command: "agent-tool",
+        args: [],
+        env: [],
+      },
+    ],
+    disabledInherited: [],
+  };
+  const d = f.delivery("@Codex first");
+  await f.runtime.run({
+    ...d,
+    config: { ...(d.config as object), mcpServers },
+  });
+  await vi.waitFor(() => expect(f.starts()).toHaveLength(1));
+  const start = f.sent.find((wire) => wire.method === "thread/start")
+    ?.params as { config: { mcp_servers: Record<string, unknown> } };
+  expect(start.config.mcp_servers["off-tools"]).toEqual({
+    command: "agent-tool",
+    args: [],
+    env: {},
+  });
 });
 it("tells the agent and its owner which of its servers failed to start", async () => {
   const f = fixture();
@@ -15362,4 +15397,16 @@ it("lists an execution agent's conversations from one storage scan until agent s
   expect(threads()).toEqual(["changed"]);
   expect(threads()).toEqual(["changed"]);
   expect(scans).toBe(4);
+});
+
+it("lists the owner's servers for Settings as a launch reads them, less the ones turned off", async () => {
+  const f = fixture();
+  ownServers["off.tools"] = { command: "off-tool", enabled: false, url: null };
+  const servers = await f.runtime.inheritedMcp({
+    config: { workspace: "/work/space" },
+  });
+  expect(servers.map((server) => server.name)).toEqual(["company.tools"]);
+  expect(f.sent.find((wire) => wire.method === "config/read")?.params).toEqual({
+    cwd: "/work/space",
+  });
 });

@@ -1792,20 +1792,22 @@ export class CodexRuntime {
       })
     );
   }
-  /** The servers in the owner's Codex config, which its agents run too. */
+  /** The servers in the owner's Codex config, which its agents run too:
+   * read in the agent's workspace, as a launch reads it, less the ones the
+   * config turns off. */
   async inheritedMcp(
-    agent: Readonly<{ protection?: unknown }>,
+    agent: Readonly<{ protection?: unknown; config?: unknown }>,
   ): Promise<readonly McpInherited[]> {
     if (agent.protection || this.target) return [];
     const server = this.shared();
     await server.opening;
-    const { config } = await server.rpc.request<{
-      config: { mcp_servers?: Record<string, unknown> };
-    }>("config/read", {});
-    return Object.keys(config.mcp_servers ?? {}).map((name) => ({
-      name,
-      source: "From your Codex config",
-    }));
+    const cwd = await this.workspace(config(agent.config).workspace);
+    const read = await server.rpc.request<{
+      config: { mcp_servers?: Record<string, { enabled?: unknown }> };
+    }>("config/read", { cwd });
+    return Object.entries(read.config.mcp_servers ?? {})
+      .filter(([, server]) => server?.enabled !== false)
+      .map(([name]) => ({ name, source: "From your Codex config" }));
   }
   /** Whether `rpc` is an unprotected server's, shared or an agent's own. */
   private ordinary(rpc: AppServer) {
@@ -4289,7 +4291,13 @@ export class CodexRuntime {
     const list =
       agent.protection || mcpPaused(settings)
         ? undefined
-        : startList(settings, Object.keys(own));
+        : // One turned off leaves its name to the agent's servers.
+          startList(
+            settings,
+            Object.entries(own)
+              .filter(([, server]) => server?.enabled !== false)
+              .map(([name]) => name),
+          );
     const off = new Set(list?.disabledInherited);
     const values = list?.servers.length ? await mcpValues(agent.pubkey) : {};
     const mcp = {

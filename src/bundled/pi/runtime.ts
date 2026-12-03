@@ -100,6 +100,7 @@ import { effortLabel } from "../claude-code/runtime";
 import {
   Pi,
   type PiEvent,
+  PiPreflightRefusal,
   PiStopped,
   type ToolCall,
   type ToolResult,
@@ -1308,8 +1309,13 @@ export class PiRuntime {
         : { ok: true };
     } catch (error) {
       // Pi may hold its run, which nothing waits for now.
-      if (request) entry.abandoned = true;
-      return { ok: false, error: errorText(error) };
+      const refused = error instanceof PiPreflightRefusal;
+      if (request && !refused) entry.abandoned = true;
+      return {
+        ok: false,
+        error: errorText(error),
+        ...(refused ? { undelivered: true } : {}),
+      };
     } finally {
       if (stop) signal.removeEventListener("abort", stop);
       await stopping;

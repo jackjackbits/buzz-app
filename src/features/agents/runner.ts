@@ -4368,11 +4368,9 @@ export class AgentRunners {
         ...(route ? { route } : {}),
         ...(team ? { team } : {}),
         signal,
-        ...(job.guardedWake
-          ? {
-              accepted: job.guardedWake.accepted,
-              dropWake: handoff?.drop ?? job.guardedWake.drop,
-            }
+        ...(job.guardedWake ? { accepted: job.guardedWake.accepted } : {}),
+        ...(handoff || job.guardedWake
+          ? { dropWake: handoff?.drop ?? job.guardedWake?.drop }
           : {}),
         ...(handoff && receipts
           ? { dispatching: handoff.dispatching, received: handoff.received }

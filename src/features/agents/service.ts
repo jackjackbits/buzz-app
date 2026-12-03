@@ -6722,7 +6722,11 @@ export class AgentsService extends Service implements Agents {
   async setMcp(key: AgentKey, list: McpList) {
     const agent = this.liveAgent(key);
     if (!agent) throw new Error("This agent isn't here");
-    if (!this.communityConfigs.get(this.configHome(agent)))
+    // A type without synced settings, like Pi, keeps its list on this device.
+    const synced = this.types().find(
+      (type) => type.key === agent.type,
+    )?.syncedSettings;
+    if (synced && !this.communityConfigs.get(this.configHome(agent)))
       throw new Error("MCP servers can be set once this agent's config syncs");
     const { mcpPaused: _, ...config } = agent.config as { mcpPaused?: unknown };
     await this.saveAs(key, { config: { ...config, mcpServers: list } });

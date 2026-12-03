@@ -288,7 +288,8 @@ if that desktop app is up and running.
   On Windows, the Anthropic key is saved only as `ANTHROPIC_API_KEY`.
 - **Settings → Agent details → MCP servers** gives a local Claude Code, Codex,
   Goose, Pi or generic ACP agent its own MCP servers: a command it runs, or an HTTP URL.
-  The list syncs with the agent's settings to your other devices; the values of
+  The list syncs with the agent's settings to your other devices, except a Pi
+  agent's, which stays on this device and isn't in History; the values of
   its environment variables and headers stay in this computer's credential
   store, and a server whose value isn't saved here says so. A device starts
   the list only when you, the agent's owner, made the last change to the

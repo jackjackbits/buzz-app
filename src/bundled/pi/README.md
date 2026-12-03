@@ -62,6 +62,7 @@ conversations.
   over 64 characters, or taken, and found with `tool_search`.
 - A call ends only when its turn does, as in the other harnesses.
 - A protected agent has none.
+- Pi has no synced settings, so its list stays on the device that saved it.
 
 ## Gateway mode
 

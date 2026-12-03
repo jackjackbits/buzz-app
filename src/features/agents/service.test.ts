@@ -1,4 +1,5 @@
 import { createHuddleVoices } from "../huddle/voice";
+import type { McpList } from "./mcp-servers";
 import type { RelayData } from "../relay/service";
 import { AcpProcess } from "../agent-harness/acp/process";
 import { GOOSE } from "../../bundled/goose/goose";
@@ -1405,6 +1406,17 @@ it("keeps a team's imported members when the team cannot be saved, and changes n
   expect(service.find(carrow)).toBeDefined();
   expect(storage.getItem("buzz.agents.teams.v1")).toBe(stored);
   expect(service.snapshot().teams).toEqual(teams);
+});
+
+it("saves MCP servers without config sync for a type with no synced settings", async () => {
+  const { service } = await setup();
+  await service.create({ type: "example/echo", name: "Echo" });
+  const list: McpList = { servers: [], disabledInherited: ["tools"] };
+  await service.setMcp(bot, list);
+  expect(
+    (service.find(bot)?.config as { mcpServers?: unknown } | undefined)
+      ?.mcpServers,
+  ).toEqual(list);
 });
 
 it.each(["edit", "delete"])(

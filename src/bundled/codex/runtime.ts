@@ -270,8 +270,7 @@ type TextRequest = Request & { event: EventData; adopted?: never };
 /** `at` is when the binding last took in a message or ended a turn; bindings
  * saved before it existed have none. `tools` is the `addedKey` of the
  * thread's tools, absent when plugins added none. `protection` is the
- * `stateKey` of the protection the thread ran under. Pending unprotected
- * bindings use null so they can be distinguished from unstamped pending data. */
+ * `stateKey` of the protection the thread ran under. */
 type Saved = {
   threadId: string;
   workspace: string;
@@ -280,6 +279,7 @@ type Saved = {
   /** A lost first-turn response must not be treated as an empty session. */
   pending?: true;
   protection?: string | null;
+  pendingProtectionVerified?: true;
   /** The base sections the thread started with, which it keeps: a turn is
    * sent the ones that differ now. `shown` is the `key` of the sections its
    * saved prompt last showed. A thread from before they were kept has none. */
@@ -500,6 +500,8 @@ const STOP_LINGER_MS = 1_000;
 // An acknowledged interrupt may never produce its completion notification.
 const INTERRUPTED_TURN_COMPLETION_MS = 30_000;
 const LINGER_POLL_MS = 100;
+const verifiedPendingProtection = (saved: Saved) =>
+  saved.protection !== undefined || saved.pendingProtectionVerified === true;
 /** The binding a run under `protection` may resume: threads never cross
  * protection state keys, protected or not. */
 const resumable = (
@@ -507,7 +509,7 @@ const resumable = (
   protection: Pick<AgentProtection, "stateKey"> | undefined,
 ) =>
   saved &&
-  (!saved.pending || saved.protection !== undefined) &&
+  (!saved.pending || verifiedPendingProtection(saved)) &&
   (saved.protection ?? undefined) === protection?.stateKey
     ? saved
     : undefined;
@@ -4688,7 +4690,7 @@ export class CodexRuntime {
           threadId,
           excludeTurns: true,
         });
-      if (this.target && saved?.pending && saved.protection === undefined)
+      if (this.target && saved?.pending && !verifiedPendingProtection(saved))
         throw Object.assign(
           new Error(
             "The previous Codex session could not be verified. Start a new session to continue.",
@@ -5036,7 +5038,9 @@ export class CodexRuntime {
         if ((this.target || savedKey(request.wake)) && fresh)
           await this.save(request, entry, key, {
             pending: true,
-            protection: agent.protection?.stateKey ?? null,
+            ...(agent.protection
+              ? { protection: agent.protection.stateKey }
+              : { pendingProtectionVerified: true }),
             threadId,
             workspace,
             at: Date.now(),

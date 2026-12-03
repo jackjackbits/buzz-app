@@ -462,7 +462,8 @@ export class AgentSessions {
       const { busy } = live.process;
       const input = busy ? steer : text;
       if (dispatching) {
-        if (!(await dispatching(input))) return { ok: true, undelivered: true };
+        if (!(await dispatching(input)) || current?.() === false)
+          return { ok: true, undelivered: true };
         if (
           this.disposed ||
           this.live.get(key) !== live ||

@@ -883,6 +883,7 @@ export class GooseRuntime {
       acknowledged,
       accepted,
       dispatching,
+      dropWake,
       received,
       superseded,
       interruptible,
@@ -1128,6 +1129,7 @@ export class GooseRuntime {
             ? {
                 dispatching: (input: string) =>
                   dispatching({ payload: input, session: key }),
+                refused: () => dropWake?.("refused"),
               }
             : {}),
           ...(acknowledged ? { acknowledged } : {}),

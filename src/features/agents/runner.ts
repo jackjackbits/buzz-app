@@ -349,6 +349,7 @@ type Job = {
   occurrence?: {
     id: string;
     anchor: WakeAnchor;
+    pluginRevision?: string;
     settled?: (outcome: WakeOutcome) => void;
   };
 };
@@ -1105,11 +1106,13 @@ export class AgentRunners {
     if (!record)
       throw new Error("That wake is not interrupted, or was retried");
     const { retryAttempt: _, ...original } = record;
+    const pluginRevision =
+      parent.claim?.state === "dispatching"
+        ? (parent.claim.pluginRevision ?? parent.authorization?.revision)
+        : parent.authorization?.revision;
     let retry: WakeRecord = {
       ...original,
-      ...("plugin" in record && parent.authorization
-        ? { pluginRevision: parent.authorization.revision }
-        : {}),
+      ...("plugin" in record && pluginRevision ? { pluginRevision } : {}),
       occurrence: `retry:${record.occurrence}`,
       retryOf: id,
       anchor: {
@@ -1470,7 +1473,7 @@ export class AgentRunners {
           options,
           available,
           lifetime,
-          { id: prepared.id, anchor },
+          { id: prepared.id, anchor, pluginRevision },
         );
       }
       default:
@@ -5447,7 +5450,15 @@ export class AgentRunners {
         if (ending || (snapshot && snapshotRevision !== revision) || !current())
           return false;
         claim ??= wakes
-          .claim(agent.key, id, nonce, binding, revision, snapshot)
+          .claim(
+            agent.key,
+            id,
+            nonce,
+            binding,
+            revision,
+            snapshot,
+            occurrence.pluginRevision,
+          )
           .catch((error) => {
             claimFailed = true;
             return warn("was not marked as handing over, so it was not sent")(

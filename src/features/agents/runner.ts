@@ -503,6 +503,8 @@ type Runner = {
   readonly watched: Set<string>;
   /** Its saved wakes were read and settled since this copy first held it. */
   wakesRead?: true;
+  /** Saved timer occurrences waiting for attention to be on. */
+  readonly parked: Set<string>;
   /** Replayed events waiting, oldest first, until the agent has room for the
    * jobs each makes. */
   readonly backlog: PendingEvent[];
@@ -1756,6 +1758,7 @@ export class AgentRunners {
       mentioned: new Map(),
       delivered: new Set(),
       watched: new Set(),
+      parked: new Set(),
       backlog: [],
       working: 0,
       typing: new Map(),
@@ -3622,6 +3625,10 @@ export class AgentRunners {
       ...agent,
       timers: this.host.timers(agent.key),
     });
+    if (!fence.current && fence.reason === "off") {
+      runner.parked.add(entry.id);
+      return;
+    }
     if (!fence.current) {
       void this.host.wakes
         .cancel(agent.key, entry.id, fence.reason)
@@ -3896,6 +3903,15 @@ export class AgentRunners {
         }
         // Custody is asked again after the wait.
         continue;
+      }
+      if (runner.parked.size && agent.attentionEnabled) {
+        const parked = [...runner.parked];
+        runner.parked.clear();
+        for (const id of parked) {
+          const entry = this.host.wakes.entry(runner.key, id);
+          if (entry && stateOf(entry) === "prepared")
+            this.redispatch(runner, agent, entry);
+        }
       }
       for (const queued of runner.queues.mention) this.showWork(runner, queued);
       const next = this.next(runner, agent, timersWait);

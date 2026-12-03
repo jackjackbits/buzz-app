@@ -5585,7 +5585,7 @@ export class AgentRunners {
           }
           if (
             failed &&
-            !dropped &&
+            (!dropped || dropped === "refused") &&
             !lifetime.aborted &&
             this.stillCurrent(runner, job)
           )

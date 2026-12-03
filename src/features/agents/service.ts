@@ -2891,6 +2891,8 @@ export class AgentsService extends Service implements Agents {
   private readonly changes = new Map<AgentKey, Promise<void>>();
   /** How many changes other than timer progress each membership has queued. */
   private readonly changing = new Map<AgentKey, number>();
+  /** Waiting for each agent's changes to settle (`RunnerHost.changed`). */
+  private readonly settling = new Map<AgentKey, (() => void)[]>();
   /** Each membership's timer progress that is not saved yet. */
   private readonly progressing = new Map<AgentKey, readonly TimerProgress[]>();
   private teamList: readonly Team[];
@@ -3358,6 +3360,15 @@ export class AgentsService extends Service implements Agents {
         return record;
       },
       changing: (key) => this.changing.has(key),
+      changed: (key) =>
+        this.changing.has(key)
+          ? new Promise<void>((resolve) =>
+              this.settling.set(key, [
+                ...(this.settling.get(key) ?? []),
+                resolve,
+              ]),
+            )
+          : Promise.resolve(),
       timers: (key) => this.timersOf(key),
       progress: (key, ran) => this.progress(key, ran),
       start: async (agent) => {
@@ -9093,6 +9104,8 @@ export class AgentsService extends Service implements Agents {
         if (left) this.changing.set(key, left);
         else {
           this.changing.delete(key);
+          for (const resolve of this.settling.get(key) ?? []) resolve();
+          this.settling.delete(key);
           // Its timers waited for this change, saved or failed.
           this.runners.wake(key);
         }

@@ -6,6 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
+    "maxSize": 1179648,
     "ignoreUnknown": false,
     "includes": [
       "**",

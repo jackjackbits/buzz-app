@@ -2954,13 +2954,6 @@ export class CodexRuntime {
                     throw new WakeUndelivered();
                   }
                 }
-                if (
-                  (threadId &&
-                    request.dispatching &&
-                    !(await this.dispatching(request, steerInput, threadId))) ||
-                  !current()
-                )
-                  throw new WakeUndelivered();
                 if (wakeId && threadId) {
                   const sent = await this.sendKeyedWake(
                     request,
@@ -2973,10 +2966,17 @@ export class CodexRuntime {
                       payload: { input: steerInput, settings: {} },
                     },
                     current,
+                    () => this.dispatching(request, steerInput, threadId),
                   );
                   if (!sent) throw new WakeUndelivered();
                   return;
                 }
+                if (
+                  (threadId &&
+                    !(await this.dispatching(request, steerInput, threadId))) ||
+                  !current()
+                )
+                  throw new WakeUndelivered();
                 request.accepted?.();
                 await active.rpc.request("turn/steer", {
                   threadId: active.threadId,
@@ -4310,6 +4310,7 @@ export class CodexRuntime {
     key: string,
     send: KeyedSend,
     current: () => boolean,
+    beforeSend: () => Promise<boolean>,
   ) {
     const { outcome, response } = await sendKeyed<T>({
       rpc,
@@ -4318,6 +4319,7 @@ export class CodexRuntime {
       store: this.storage,
       storeKey: keyedStoreKey(request.agent.key, key),
       current,
+      beforeSend,
       isRefused: (error) => error instanceof Refused,
     });
     const receipt = (
@@ -4334,7 +4336,7 @@ export class CodexRuntime {
       return response;
     }
     // Admitted to its thread's queue: the input went in.
-    if (outcome.reason === "pending") request.received?.(ids);
+    if (outcome.reason === "pending" && receipt) request.received?.(ids);
     if (outcome.reason === "conflict")
       this.dropKeyed(
         request,
@@ -4358,12 +4360,19 @@ export class CodexRuntime {
     const routeOf = async (key: string) =>
       (await keyedRecord(this.storage, keyedStoreKey(request.agent.key, key)))
         ?.routing.threadId;
-    return (
-      (await routeOf(wakeId)) ??
-      (request.wake?.retryOf
-        ? await routeOf(`buzz-wake:${request.wake.retryOf}`)
-        : undefined)
-    );
+    try {
+      return (
+        (await routeOf(wakeId)) ??
+        (request.wake?.retryOf
+          ? await routeOf(`buzz-wake:${request.wake.retryOf}`)
+          : undefined)
+      );
+    } catch (error) {
+      request.dropWake?.("pending");
+      throw new WakeUndelivered("The saved Codex wake could not be read", {
+        cause: error,
+      });
+    }
   }
 
   /** Marks a saved wake as handing over, binding what goes to which thread,
@@ -4392,7 +4401,8 @@ export class CodexRuntime {
         "Needs attention",
         `A plugin's wake was not delivered and will not be retried: ${error.message}`,
       );
-    } else request.dropWake?.("unavailable");
+    } else if (!(error instanceof WakeUndelivered))
+      request.dropWake?.("unavailable");
   }
   /** A thread's key in its saved prompts. */
   private promptKey(threadId: string) {
@@ -4875,7 +4885,7 @@ export class CodexRuntime {
           return;
         }
         const wakeId = wakeKey(request.wake, rpc, "turn/start");
-        if ((this.target || savedKey(request.wake)) && !resuming)
+        if ((this.target || savedKey(request.wake)) && fresh)
           await this.save(request, entry, key, {
             pending: true,
             protection: agent.protection?.stateKey ?? null,
@@ -4966,18 +4976,22 @@ export class CodexRuntime {
           !active.stopped &&
           !active.finished &&
           request.current?.() !== false;
-        if (
-          (request.dispatching &&
-            !(await this.dispatching(request, startInput, threadId))) ||
-          !current()
-        ) {
+        const beforeSend = async () => {
+          if (
+            !(await this.dispatching(request, startInput, threadId)) ||
+            !current()
+          )
+            return false;
+          // A lost start reply can leave an accepted turn running without its ID.
+          turnMayBeRunning = true;
+          return true;
+        };
+        if (!wakeId && !(await beforeSend())) {
           request.answered();
           active.finished = true;
           ready();
           return;
         }
-        // A lost start reply can leave an accepted turn running without its ID.
-        turnMayBeRunning = true;
         if (!wakeId) request.accepted?.();
         const starting = wakeId
           ? this.sendKeyedWake<StartReply>(
@@ -4991,6 +5005,7 @@ export class CodexRuntime {
                 payload: { input: startInput, settings: startSettings },
               },
               current,
+              beforeSend,
             )
           : rpc.request<StartReply>("turn/start", turnParams).then((reply) => {
               request.received?.({

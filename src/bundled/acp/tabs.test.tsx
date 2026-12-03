@@ -497,6 +497,26 @@ it("keeps arguments typed while a save is in flight", async () => {
   expect(args).toHaveValue("acp\n--force\n--more");
 });
 
+it("renders the host's rows, such as MCP servers, outside its form", () => {
+  const { SettingsTab } = createTabs({
+    check: vi.fn(async () => READY),
+    cache: modelCache(localStorage),
+    runtime: fakeRuntime(),
+  });
+  render(
+    <SettingsTab
+      agent={{ config: start } as Agent<Config>}
+      save={async () => undefined}
+      settingsSection="runtime"
+      settingsContent={<form data-testid="host-rows" />}
+    />,
+  );
+  // A form nested in the Settings form would submit it, reloading the app.
+  expect(
+    screen.getByTestId("host-rows").parentElement?.closest("form"),
+  ).toBeNull();
+});
+
 it("splits its controls between Identity and Settings, each in one", () => {
   const { SettingsTab } = createTabs({
     check: vi.fn(async () => READY),

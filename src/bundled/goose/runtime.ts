@@ -882,6 +882,8 @@ export class GooseRuntime {
       action,
       acknowledged,
       accepted,
+      dispatching,
+      received,
       superseded,
       interruptible,
       named,
@@ -1118,7 +1120,16 @@ export class GooseRuntime {
             : (threadReference(event)?.rootId ?? event.id),
           ...(step ? { step } : {}),
           ...(action ? { action } : {}),
-          delivered: () => acceptProject?.(),
+          delivered: () => {
+            acceptProject?.();
+            received?.();
+          },
+          ...(dispatching
+            ? {
+                dispatching: (input: string) =>
+                  dispatching({ payload: input, session: key }),
+              }
+            : {}),
           ...(acknowledged ? { acknowledged } : {}),
           accepted: () => {
             entry.contexts.set(key, context);

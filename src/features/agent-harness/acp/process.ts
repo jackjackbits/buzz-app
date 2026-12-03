@@ -383,6 +383,45 @@ export class AcpProcess {
         void this.close(session);
       }
     });
+    // The harness's own servers win a name: the agent's of it is skipped.
+    let inherited: Set<string>;
+    try {
+      inherited =
+        launch.mcp &&
+        !launch.mcp.strict &&
+        (launch.mcp.servers.length || launch.mcp.disabledInherited.length) &&
+        hooks.inheritedServers
+          ? new Set(await hooks.inheritedServers(this, launch.untimed))
+          : new Set<string>();
+    } catch (error) {
+      void server?.close();
+      throw error;
+    }
+    const own =
+      launch.mcp && !launch.mcp.strict
+        ? launch.mcp.servers.filter((s) => !inherited.has(s.name))
+        : [];
+    // The agent's servers it sent: a failure of any other name is the harness's.
+    const sent = new Set(own.map((s) => s.name));
+    const mcpServers = [...own, ...(buzz ? [buzz] : [])];
+    const off = launch.mcp?.strict
+      ? []
+      : (launch.mcp?.disabledInherited ?? []).filter(
+          (name) => !hooks.inheritedServers || inherited.has(name),
+        );
+    // goose says which servers failed as it opens the session.
+    const failures = (opened: unknown) => {
+      const results = (opened as { _meta?: { extensionResults?: unknown } })
+        ?._meta?.extensionResults;
+      const failed = Array.isArray(results)
+        ? Object.fromEntries(
+            results
+              .filter((r) => r?.success === false && sent.has(r.name))
+              .map((r) => [r.name, String(r.error ?? "unknown error")]),
+          )
+        : {};
+      return mcpFailureNote(launch.mcp?.onFailures?.(failed) ?? {});
+    };
     if (resume && reopen) {
       session = new AcpSession(this, resume, server, launch.choice, {
         provider,
@@ -399,10 +438,11 @@ export class AcpProcess {
           {
             sessionId: resume,
             cwd: launch.cwd,
-            mcpServers: buzz ? [buzz] : [],
+            mcpServers,
           },
           REQUEST_TIMEOUT_MS,
         )) as { configOptions?: unknown } | undefined;
+        session.mcpNote = failures(result);
         session.replaying = false;
         session.reopening = false;
         // An answer without options keeps what reopening reported.
@@ -417,31 +457,9 @@ export class AcpProcess {
     let sessionId: string;
     let opened: ConfigOptions;
     const timeout = launch.untimed ? undefined : REQUEST_TIMEOUT_MS;
-    let off: readonly string[] = [];
-    // The agent's servers it sent: a failure of any other name is goose's.
-    let sent = new Set<string>();
     try {
       // Replayed history arrives before the answer, while the session is
       // not yet in `sessions`, so none of it reaches the session.
-      // The harness's own servers win a name: the agent's of it is skipped.
-      const inherited =
-        launch.mcp &&
-        !launch.mcp.strict &&
-        (launch.mcp.servers.length || launch.mcp.disabledInherited.length) &&
-        hooks.inheritedServers
-          ? new Set(await hooks.inheritedServers(this, launch.untimed))
-          : new Set<string>();
-      const own =
-        launch.mcp && !launch.mcp.strict
-          ? launch.mcp.servers.filter((s) => !inherited.has(s.name))
-          : [];
-      sent = new Set(own.map((s) => s.name));
-      const mcpServers = [...own, ...(buzz ? [buzz] : [])];
-      off = launch.mcp?.strict
-        ? []
-        : (launch.mcp?.disabledInherited ?? []).filter(
-            (name) => !hooks.inheritedServers || inherited.has(name),
-          );
       if (load !== undefined) {
         sessionId = load;
         // ACP's load answer may be `null`: it offers no settings.
@@ -479,17 +497,7 @@ export class AcpProcess {
       void server?.close();
       throw error;
     }
-    // goose says which servers failed as it opens the session.
-    const results = (opened as { _meta?: { extensionResults?: unknown } })._meta
-      ?.extensionResults;
-    const failed = Array.isArray(results)
-      ? Object.fromEntries(
-          results
-            .filter((r) => r?.success === false && sent.has(r.name))
-            .map((r) => [r.name, String(r.error ?? "unknown error")]),
-        )
-      : {};
-    const mcpNote = mcpFailureNote(launch.mcp?.onFailures?.(failed) ?? {});
+    const mcpNote = failures(opened);
     session = new AcpSession(
       this,
       sessionId,

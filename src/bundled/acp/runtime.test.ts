@@ -15,6 +15,15 @@ import { AcpRuntime } from "./runtime";
 import { localOwed, localSessions } from "./sessions";
 import { localStore, type AgentStore } from "../../features/agents/store";
 import type { RelayEvent } from "../../features/relay/events";
+import { mcpFailureNote, mcpFailures } from "../../features/agents/mcp-servers";
+
+vi.mock("../../features/agents/mcp-servers", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../features/agents/mcp-servers")
+  >()),
+  // The value of `docs`'s TOKEN, in slot 00…a1.
+  mcpValues: async () => ({ BUZZMCP_00000000000000A1_544F4B454E: "t0ken" }),
+}));
 
 const appClient = vi.hoisted(() => vi.fn());
 vi.mock("../../buzz-mcp/app-client", async (actual) => {
@@ -1084,6 +1093,106 @@ describe("AcpRuntime", () => {
         (typeof two.fake.harnesses)[0]
       >;
     }
+
+    const docs = {
+      name: "docs",
+      enabled: true,
+      slot: "00000000000000a1",
+      transport: "http",
+      url: "https://docs.test/mcp",
+      headers: ["TOKEN"],
+    };
+    const listed = async (extra: Record<string, unknown> = {}) =>
+      ({
+        ...(await confirmed()),
+        mcpServers: { servers: [docs], disabledInherited: [] },
+        ...extra,
+      }) as unknown as Config;
+    const names = (params: unknown) =>
+      ((params as { mcpServers?: { name: string }[] }).mcpServers ?? []).map(
+        (server) => server.name,
+      );
+
+    it("sends the agent's own servers, with their values, to new and reopened sessions", async () => {
+      const config = await listed();
+      for (const capabilities of [
+        resumable,
+        {
+          mcpCapabilities: { http: true },
+          sessionCapabilities: { resume: {} },
+        },
+      ]) {
+        const harness = await twoRuns(config, config, capabilities);
+        const [reopened] = [
+          ...harness.sent("session/load"),
+          ...harness.sent("session/resume"),
+        ];
+        expect(names(reopened?.params)).toEqual(["docs", "buzz"]);
+        expect(
+          (reopened?.params as { mcpServers?: unknown[] })?.mcpServers?.[0],
+        ).toMatchObject({
+          type: "http",
+          url: "https://docs.test/mcp",
+          headers: [{ name: "TOKEN", value: "t0ken" }],
+        });
+      }
+      const { fake, deliver, sync } = setup();
+      sync(config);
+      await deliver(message("1", "@Opal hello"), config).run;
+      await vi.waitFor(() => expect(fake.harnesses[0]?.turns).toHaveLength(1));
+      expect(names(fake.harnesses[0]?.opened[0])).toEqual(["docs", "buzz"]);
+    });
+
+    it("sends only the Buzz tools while the list is paused", async () => {
+      const config = await listed({ mcpPaused: "unsigned" });
+      const harness = await twoRuns(config, config);
+      expect(names(harness.sent("session/load")[0]?.params)).toEqual(["buzz"]);
+      const { fake, deliver, sync } = setup();
+      sync(config);
+      await deliver(message("1", "@Opal hello"), config).run;
+      await vi.waitFor(() => expect(fake.harnesses[0]?.turns).toHaveLength(1));
+      expect(names(fake.harnesses[0]?.opened[0])).toEqual(["buzz"]);
+    });
+
+    it("notes the failures of only its own servers, without their values", async () => {
+      const config = await listed();
+      const { fake, deliver, sync } = setup({
+        extensionResults: [
+          { name: "docs", success: false, error: "401 for t0ken" },
+          { name: "theirs", success: false, error: "s3cret" },
+        ],
+      });
+      sync(config);
+      await deliver(message("1", "@Opal hello"), config).run;
+      await vi.waitFor(() => expect(fake.harnesses[0]?.turns).toHaveLength(1));
+      const failed = { docs: "401 for [redacted]" };
+      expect(mcpFailures(self)).toEqual(failed);
+      const text = fake.harnesses[0]?.turns[0]?.text ?? "";
+      expect(text).toContain(mcpFailureNote(failed));
+      expect(text).not.toContain("s3cret");
+    });
+
+    it("reopens the conversation's session with the changed list", async () => {
+      const config = await listed();
+      const { fake, deliver, sync } = setup({ capabilities: resumable });
+      sync(config);
+      const root = message("1", "@Opal hello");
+      await deliver(root, config).run;
+      await vi.waitFor(() => expect(fake.harnesses[0]?.turns).toHaveLength(1));
+      const changed = await listed({
+        mcpServers: { servers: [], disabledInherited: [] },
+      });
+      sync(changed);
+      const reply = message("2", "@Opal again");
+      reply.tags.push(["e", root.id, "", "reply"]);
+      await deliver(reply, changed).run;
+      await vi.waitFor(() =>
+        expect(fake.harnesses.flatMap((h) => h.turns)).toHaveLength(2),
+      );
+      const [harness] = fake.harnesses;
+      expect(harness?.opened.map(names)).toEqual([["docs", "buzz"]]);
+      expect(names(harness?.sent("session/load")[0]?.params)).toEqual(["buzz"]);
+    });
 
     it("loads the saved session and sends only what it hasn't seen, without instructions", async () => {
       const config = await confirmed({ instructions: INSTRUCTIONS });

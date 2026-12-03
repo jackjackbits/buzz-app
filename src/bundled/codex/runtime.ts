@@ -4304,6 +4304,7 @@ export class CodexRuntime {
       store: this.storage,
       storeKey: keyedStoreKey(request.agent.key, key),
       current,
+      isRefused: (error) => error instanceof Refused,
     });
     const receipt = (
       response as { receipt?: Record<string, unknown> } | undefined

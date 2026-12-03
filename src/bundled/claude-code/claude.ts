@@ -782,6 +782,7 @@ export class ClaudeProcess {
       return Promise.resolve({
         ok: false,
         error: "Claude is not running",
+        undelivered: true,
       });
     // The model first: effort applies to whichever model runs.
     this.setModel(model !== undefined || !this.busy ? model : this.pickedModel);

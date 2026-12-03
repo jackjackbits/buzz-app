@@ -17,6 +17,17 @@ import { ClaudeDefaults } from "./defaults";
 import { recommendedRun } from "../../features/agents/recommended";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
+const runtimeHosts = vi.hoisted(() => [] as unknown[]);
+vi.mock("./runtime", async (original) => {
+  const actual = await original<typeof import("./runtime")>();
+  class Recorded extends actual.ClaudeRuntime {
+    constructor(...args: ConstructorParameters<typeof actual.ClaudeRuntime>) {
+      super(...args);
+      runtimeHosts.push(args[0]);
+    }
+  }
+  return { ...actual, ClaudeRuntime: Recorded };
+});
 afterEach(() => vi.restoreAllMocks());
 
 it.each([true, false])(
@@ -495,4 +506,23 @@ it("finds what an agent on Recommended runs on before its first run here", async
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("lets its runtime read Claude's own config, to leave out a server of the same name", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const config = new TextEncoder().encode('{"mcpServers":{"docs":{}}}');
+  const readFile = vi.fn(async () => config);
+  apply({
+    settingsCards: { register: vi.fn() },
+    agentProtection: { registerModels: vi.fn() },
+    pluginOwner: { id: "buzz.claude-code", revision: "r1" },
+    host: { request: vi.fn(), readFile },
+    agents: { register: vi.fn(), relay: () => undefined },
+    effect: vi.fn(),
+  } as never);
+  const host = runtimeHosts.at(-1) as {
+    readFile?: (path: string) => Promise<Uint8Array>;
+  };
+  await expect(host.readFile?.("~/.claude.json")).resolves.toBe(config);
+  expect(readFile).toHaveBeenCalledWith("~/.claude.json");
 });

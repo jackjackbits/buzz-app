@@ -3634,7 +3634,7 @@ export class AgentRunners {
         fenceTimer(
           record.timer,
           { ...agent, timers: this.host.timers(agent.key) },
-          allowExpired,
+          { allowExpired },
         ).current
       );
     }
@@ -3703,8 +3703,12 @@ export class AgentRunners {
     }
     if (!next) return { progress: changed };
     const { slug, timer, state } = next;
+    const reservationId = bytesToHex(
+      crypto.getRandomValues(new Uint8Array(32)),
+    );
     const ran = {
       ...state,
+      reservationId,
       used: state.used + 1,
       nextDue: nextOccurrence(timer, now),
       generation: state.generation ?? `legacy-${state.armedAt}`,
@@ -3718,7 +3722,7 @@ export class AgentRunners {
           agent: agent.key,
           occurrence: timerOccurrence(slug, ran.generation, ran.used),
           anchor: {
-            id: bytesToHex(crypto.getRandomValues(new Uint8Array(32))),
+            id: reservationId,
             at: Date.now(),
           },
           route: timerRoute(timer),
@@ -3729,6 +3733,9 @@ export class AgentRunners {
             armedAt: ran.armedAt,
             nextDue: ran.nextDue,
             revision: revisionOf(timer),
+            ...(ran.cancellationId
+              ? { cancellationId: ran.cancellationId }
+              : {}),
             content: timerWakeContent(timer, agent.attention),
           },
           at: Date.now(),
@@ -3802,14 +3809,19 @@ export class AgentRunners {
     if (
       saved &&
       record &&
-      record.anchor.id !== due.record.anchor.id &&
-      "timer" in record
+      "timer" in record &&
+      (record.anchor.id !== due.record.anchor.id ||
+        (fence.state?.used ?? 0) >= timer.n)
     ) {
-      // Saved before, its answer lost: the saved occurrence is the one that
-      // runs, with its own trigger and schedule, as a recovered one does.
+      // Reconcile a saved or already counted occurrence as recovery would.
       if (stateOf(saved) === "prepared")
         this.redispatch(runner, current, saved);
-      else return this.restoreTimerProgress(current, record.timer);
+      else
+        return this.restoreTimerProgress(
+          current,
+          record.timer,
+          record.anchor.id,
+        );
       return true;
     }
     const now = seconds();
@@ -3853,7 +3865,11 @@ export class AgentRunners {
         "timer" in entry.record &&
         !entry.record.retryOf
       )
-        this.restoreTimerProgress(current, entry.record.timer);
+        this.restoreTimerProgress(
+          current,
+          entry.record.timer,
+          entry.record.anchor.id,
+        );
       if (state === "dispatching") await wakes.interrupt(runner.key, entry.id);
       else if (state === "accepted") await wakes.leave(runner.key, entry.id);
       else if (
@@ -3947,6 +3963,15 @@ export class AgentRunners {
       void this.cancelSavedWake(runner, entry.id, fence.reason);
       return;
     }
+    const state = fence?.state;
+    if (
+      state?.reservationId &&
+      state.used >= timer.n &&
+      state.reservationId !== record.anchor.id
+    ) {
+      void this.cancelSavedWake(runner, entry.id, "superseded reservation");
+      return;
+    }
     const route = fence ? timerRoute(fence.object.value) : record.route;
     if (route.channel) {
       const member = this.host.member(agent, { tags: [["h", route.channel]] });
@@ -3992,6 +4017,7 @@ export class AgentRunners {
         agent.key,
         timer,
         fence.state,
+        record.anchor.id,
         object.value,
       );
       this.queueOrPark(runner, {
@@ -4035,18 +4061,23 @@ export class AgentRunners {
     }, CATCH_UP_WAIT_MS);
   }
 
-  private restoreTimerProgress(agent: Agent, timer: TimerOccurrence) {
-    const fence = fenceTimer(timer, {
-      ...agent,
-      attentionEnabled: true,
-      timers: this.host.timers(agent.key),
-    });
+  private restoreTimerProgress(
+    agent: Agent,
+    timer: TimerOccurrence,
+    reservationId: string,
+  ) {
+    const fence = fenceTimer(
+      timer,
+      { ...agent, attentionEnabled: true, timers: this.host.timers(agent.key) },
+      { settled: true },
+    );
     if (!fence.current) return false;
     const { state, object } = fence;
     this.countTimerOccurrence(
       agent.key,
       timer,
       state,
+      reservationId,
       state && state.used >= timer.n ? undefined : object.value,
     );
     return true;
@@ -4056,6 +4087,7 @@ export class AgentRunners {
     key: AgentKey,
     timer: TimerOccurrence,
     state: TimerState | undefined,
+    reservationId: string,
     schedule?: TimerWatch,
   ) {
     // Its use counts once, whether or not the count was saved before.
@@ -4067,6 +4099,7 @@ export class AgentRunners {
         ? nextOccurrence(schedule, now)
         : due;
     const ran: TimerState = {
+      ...(counted ? state : { ...state, reservationId }),
       armedAt: timer.armedAt,
       generation: timer.generation,
       used: counted ? state.used : timer.n,
@@ -5260,7 +5293,7 @@ export class AgentRunners {
                     ...current,
                     timers: this.host.timers(agent.key),
                   },
-                  true,
+                  { allowExpired: true },
                 );
                 if (
                   !fence.current ||

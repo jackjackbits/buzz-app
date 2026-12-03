@@ -300,6 +300,7 @@ import {
 import { agentKey, pubkeyOf, type AgentKey } from "./membership";
 import {
   readArchiveUnchecked,
+  cancelTimerReservations,
   readRecords,
   readSavedRecord,
   recordKey,
@@ -4059,6 +4060,7 @@ export class AgentsService extends Service implements Agents {
       };
     });
     ctx.effect(() => {
+      let attentionShown = this.attentionShown();
       const stops = [
         this.contributions.subscribe(() => {
           this.hookContributions.validate(this.contributions.snapshot());
@@ -4067,6 +4069,28 @@ export class AgentsService extends Service implements Agents {
         }),
         // Every agent's Attention turns on or off with its controls.
         this.attentionControls.subscribe(() => {
+          const shown = this.attentionShown();
+          if (
+            attentionShown &&
+            !shown &&
+            !this.ctx.pluginStatus.disposing?.()
+          ) {
+            for (const key of Object.keys(this.records) as AgentKey[]) {
+              if (!this.runners.runs(key)) continue;
+              void this.queued(key, async () => {
+                const base = this.records[key];
+                if (!base || !this.runners.runs(key)) return;
+                await this.commit(key, base, cancelTimerReservations(base));
+                this.update();
+              }).catch((error) =>
+                console.warn(
+                  "Attention's timer cancellations were not saved",
+                  error,
+                ),
+              );
+            }
+          }
+          attentionShown = shown;
           this.update();
           this.notify();
         }),

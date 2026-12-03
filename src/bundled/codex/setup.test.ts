@@ -468,6 +468,10 @@ it("clears the candidate when the switch finishes after a cancel", async () => {
   await setup.run("install");
   await setup.run("login");
   expect(disk.state.used).toEqual(["0.169.0"]);
+  expect(setup.snapshot()).toMatchObject({
+    status: { state: "ready", version: "0.169.0" },
+    notice: undefined,
+  });
   await expect(
     setup.installed(new AbortController().signal),
   ).resolves.toBeUndefined();

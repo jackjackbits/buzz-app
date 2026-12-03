@@ -495,10 +495,10 @@ export class CodexSetup {
     await this.download(
       releases.use(latest).then(() => {
         this.pending = undefined;
+        this.set({ notice: undefined });
       }),
       "Switching",
     );
-    this.set({ notice: undefined });
     this.log(`Codex ${latest} is installed.\n`);
   }
 

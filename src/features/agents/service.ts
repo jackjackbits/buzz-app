@@ -9236,7 +9236,7 @@ export class AgentsService extends Service implements Agents {
       });
       if (!fence.current) {
         if (fence.reason !== "off")
-          await this.wakes.cancel(key, entry.id, fence.reason);
+          await this.runners.cancelTimerWake(key, entry.id, fence.reason);
       } else if (revisionOf(fence.object.value) !== record.timer.revision)
         await this.wakes.revise(
           key,

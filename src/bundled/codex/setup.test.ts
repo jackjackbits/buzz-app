@@ -456,6 +456,28 @@ it("keeps a cancelled candidate sign-in retryable without activation", async () 
   expect(disk.state.fetched).toHaveLength(1);
 });
 
+it("does not activate a candidate whose retest finishes after a cancel", async () => {
+  const disk = releases("0.169.0", { authError: REFRESH_ERROR });
+  let servers = 0;
+  const setup = new CodexSetup(
+    async (id, options) => {
+      if (id === "app-server" && ++servers === 2) setup.cancel();
+      return disk.spawn(id, options);
+    },
+    disk.request,
+    disk.store,
+  );
+  await setup.run("install");
+  await setup.run("login");
+  expect(disk.state.used).toEqual([]);
+  expect(setup.snapshot().status).toEqual({
+    state: "signed-out",
+    version: "0.169.0",
+  });
+  await setup.run("login");
+  expect(disk.state.used).toEqual(["0.169.0"]);
+});
+
 it("clears the candidate when the switch finishes after a cancel", async () => {
   const disk = releases("0.169.0", { authError: REFRESH_ERROR });
   const setup = new CodexSetup(disk.spawn, disk.request, {

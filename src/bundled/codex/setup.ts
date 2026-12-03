@@ -492,6 +492,7 @@ export class CodexSetup {
     }
     const releases = this.releases;
     if (!releases) throw new Error("Codex downloads need the desktop app");
+    if (this.cancelled) throw new Error("Switching ended (stopped).");
     await this.download(
       releases.use(latest).then(() => {
         this.pending = undefined;

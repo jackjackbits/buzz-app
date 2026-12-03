@@ -750,6 +750,7 @@ export type RunnerHost = {
   scope(agent: Agent): string | undefined;
   /** Whether a plugin that shows Attention is on; Attention runs only then. */
   attentionShown(): boolean;
+  closing(): boolean;
   /** Whether plugins have finished starting. */
   pluginsSettled(): boolean;
   savedPluginAccess(
@@ -1205,7 +1206,7 @@ export class AgentRunners {
       const runner = this.runners.get(identity.key);
       if (runner) {
         const shown = this.host.attentionShown();
-        if (!shown) {
+        if (!shown && !this.host.closing()) {
           runner.epoch++;
           this.dropWatchWork(runner, { cancelTimers: true });
           if (runner.attentionShown) {
@@ -3532,7 +3533,7 @@ export class AgentRunners {
       return undefined;
     }
     const current = this.current(runner, agent, job);
-    if (!current) this.abandon(runner, [job]);
+    if (!current) this.abandon(runner, [job], this.host.closing());
     return current;
   }
   /** Lets go of queued jobs that will not run. A plugin's saved wake stays
@@ -3783,7 +3784,11 @@ export class AgentRunners {
       return false;
     }
     await this.host.changed(agent.key);
-    if (this.runners.get(runner.key) !== runner || !this.runs(runner.key))
+    if (
+      this.runners.get(runner.key) !== runner ||
+      !this.runs(runner.key) ||
+      this.host.closing()
+    )
       return false;
     const current = this.host.agent(agent.key);
     if ("conflict" in prepared) return false;
@@ -5474,6 +5479,11 @@ export class AgentRunners {
               await this.cancelSavedWake(runner, id, "stale");
             return settle({ status: "dropped", reason: dropped ?? "pending" });
           }
+          if (
+            !dropped &&
+            (this.runners.get(runner.key) !== runner || this.host.closing())
+          )
+            return;
           // A timer edited before it went runs as edited; any other ends.
           const current = this.host.ready(agent.key);
           const entry = wakes.entry(agent.key, id);

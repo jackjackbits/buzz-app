@@ -477,6 +477,10 @@ export class AgentSessions {
           live.process.busy !== busy
         )
           continue;
+        if (this.stale(key, live, true)) {
+          refused?.();
+          return { ok: true, undelivered: true };
+        }
       }
       const activity = {
         ...pick,

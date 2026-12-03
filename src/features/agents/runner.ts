@@ -526,6 +526,7 @@ type Runner = {
   readonly parked: Set<string>;
   readonly reserving: Set<string>;
   readonly wakeBackoff: Set<string>;
+  readonly retriedWakeSetup: Set<string>;
   readonly wakeRecovery: Map<string, number>;
   readonly cancelling: Set<string>;
   attentionShown: boolean;
@@ -1909,6 +1910,7 @@ export class AgentRunners {
       parked: new Set(),
       reserving: new Set(),
       wakeBackoff: new Set(),
+      retriedWakeSetup: new Set(),
       wakeRecovery: new Map(),
       cancelling: new Set(),
       attentionShown: this.host.attentionShown(),
@@ -3588,7 +3590,10 @@ export class AgentRunners {
       try {
         const cancelled = await cancel();
         runner.cancelling.delete(id);
-        if (cancelled) this.host.interrupted.changed();
+        if (cancelled) {
+          runner.retriedWakeSetup.delete(id);
+          this.host.interrupted.changed();
+        }
         if (!cancelled && parked && this.runners.get(runner.key) === runner) {
           runner.parked.add(id);
           this.wake(runner.key);
@@ -5643,17 +5648,24 @@ export class AgentRunners {
             this.retryWakeLater(runner);
             return settle({ status: "dropped", reason: "pending" });
           }
+          const retryingPluginSetup =
+            job.trigger.type === "plugin" &&
+            !job.guardedWake &&
+            (!dropped || dropped === "unavailable");
           if (
             (claimFailed &&
               (job.trigger.type !== "plugin" || !job.guardedWake)) ||
-            (!dropped &&
-              (record?.retryOf ||
-                (job.trigger.type === "plugin" && !job.guardedWake))) ||
+            (!dropped && record?.retryOf) ||
             (dropped === "pending" && (!job.guardedWake || record?.retryOf)) ||
-            (dropped === "unavailable" &&
-              job.trigger.type === "plugin" &&
-              !job.guardedWake)
+            retryingPluginSetup
           ) {
+            if (!claimFailed && retryingPluginSetup) {
+              if (runner.retriedWakeSetup.has(id))
+                return await saveDrop("interrupted", () =>
+                  wakes.interrupt(agent.key, id, true),
+                );
+              runner.retriedWakeSetup.add(id);
+            }
             this.retryWakeLater(runner, id);
             return settle({ status: "dropped", reason: "pending" });
           }
@@ -5709,6 +5721,7 @@ export class AgentRunners {
           warn("outcome was not saved")(error);
           settle({ status: "dropped", reason: "pending" });
         } finally {
+          if (!runner.wakeBackoff.has(id)) runner.retriedWakeSetup.delete(id);
           if (!requeued && settlementRetry === undefined)
             this.inflight.delete(id);
         }

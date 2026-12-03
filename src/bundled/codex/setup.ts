@@ -492,8 +492,12 @@ export class CodexSetup {
     }
     const releases = this.releases;
     if (!releases) throw new Error("Codex downloads need the desktop app");
-    await this.download(releases.use(latest), "Switching");
-    this.pending = undefined;
+    await this.download(
+      releases.use(latest).then(() => {
+        this.pending = undefined;
+      }),
+      "Switching",
+    );
     this.set({ notice: undefined });
     this.log(`Codex ${latest} is installed.\n`);
   }

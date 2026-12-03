@@ -456,6 +456,23 @@ it("keeps a cancelled candidate sign-in retryable without activation", async () 
   expect(disk.state.fetched).toHaveLength(1);
 });
 
+it("clears the candidate when the switch finishes after a cancel", async () => {
+  const disk = releases("0.169.0", { authError: REFRESH_ERROR });
+  const setup = new CodexSetup(disk.spawn, disk.request, {
+    ...disk.store,
+    use: async (version) => {
+      setup.cancel();
+      await disk.store.use(version);
+    },
+  });
+  await setup.run("install");
+  await setup.run("login");
+  expect(disk.state.used).toEqual(["0.169.0"]);
+  await expect(
+    setup.installed(new AbortController().signal),
+  ).resolves.toBeUndefined();
+});
+
 it("still rejects a genuinely broken candidate after sign-in", async () => {
   const { spawn, request, state, store } = releases("0.169.0", {
     current: "0.168.0",

@@ -23,7 +23,10 @@ vi.mock("../../features/agents/mcp-servers", async (importOriginal) => ({
   >()),
   // The value of `docs`'s TOKEN, in slot 00…a1.
   mcpValues: async () => ({ BUZZMCP_00000000000000A1_544F4B454E: "t0ken" }),
+  // Saving the agent's values bumps it.
+  mcpGeneration: () => mcpGeneration.value,
 }));
+const mcpGeneration = vi.hoisted(() => ({ value: 0 }));
 
 const appClient = vi.hoisted(() => vi.fn());
 vi.mock("../../buzz-mcp/app-client", async (actual) => {
@@ -1071,6 +1074,7 @@ describe("AcpRuntime", () => {
       second: Config,
       capabilities: Record<string, unknown> = resumable,
       options: Parameters<typeof fakeHarness>[0] = {},
+      later: Parameters<typeof fakeHarness>[0] = {},
     ) {
       const one = setup({ capabilities, ...options });
       one.sync(first);
@@ -1081,7 +1085,7 @@ describe("AcpRuntime", () => {
       );
       await flush(20);
       one.runtime.dispose();
-      const two = setup({ capabilities }, { storage: one.storage });
+      const two = setup({ capabilities, ...later }, { storage: one.storage });
       two.sync(second);
       const reply = message("2", "@Opal again");
       reply.tags.push(["e", root.id, "", "reply"]);
@@ -1143,6 +1147,59 @@ describe("AcpRuntime", () => {
       expect(names(fake.harnesses[0]?.opened[0])).toEqual(["docs", "buzz"]);
     });
 
+    it("opens a new session, not the saved one, once the list or its values change", async () => {
+      const config = await listed();
+      const unlisted = await confirmed();
+      for (const [first, second] of [
+        [config, unlisted],
+        [unlisted, config],
+      ] as const) {
+        const harness = await twoRuns(first, second);
+        expect(harness.sent("session/load")).toHaveLength(0);
+        expect(harness.sent("session/new")).toHaveLength(1);
+      }
+      const one = setup({ capabilities: resumable });
+      one.sync(config);
+      const root = message("1", "@Opal hello");
+      await one.deliver(root, config).run;
+      await vi.waitFor(() =>
+        expect(one.fake.harnesses[0]?.turns).toHaveLength(1),
+      );
+      await flush(20);
+      one.runtime.dispose();
+      mcpGeneration.value++;
+      const two = setup({ capabilities: resumable }, { storage: one.storage });
+      two.sync(config);
+      const reply = message("2", "@Opal again");
+      reply.tags.push(["e", root.id, "", "reply"]);
+      await two.deliver(reply, config).run;
+      await vi.waitFor(() =>
+        expect(two.fake.harnesses[0]?.turns).toHaveLength(1),
+      );
+      expect(two.fake.harnesses[0]?.sent("session/load")).toHaveLength(0);
+      mcpGeneration.value = 0;
+    });
+
+    it("leads a reopened session's next prompt with its failures, redacted", async () => {
+      const config = await listed();
+      const harness = await twoRuns(config, config);
+      expect(harness.turns[0]?.text).not.toContain("docs");
+      const failing = await twoRuns(
+        config,
+        config,
+        resumable,
+        {},
+        {
+          extensionResults: [
+            { name: "docs", success: false, error: "401 for t0ken" },
+          ],
+        },
+      );
+      const failed = { docs: "401 for [redacted]" };
+      expect(failing.turns[0]?.text).toContain(mcpFailureNote(failed));
+      expect(failing.turns[0]?.text).not.toContain("t0ken");
+    });
+
     it("sends only the Buzz tools while the list is paused", async () => {
       const config = await listed({ mcpPaused: "unsigned" });
       const harness = await twoRuns(config, config);
@@ -1172,7 +1229,7 @@ describe("AcpRuntime", () => {
       expect(text).not.toContain("s3cret");
     });
 
-    it("reopens the conversation's session with the changed list", async () => {
+    it("retires a live session when the list changes, for a new one with the new list", async () => {
       const config = await listed();
       const { fake, deliver, sync } = setup({ capabilities: resumable });
       sync(config);
@@ -1190,8 +1247,8 @@ describe("AcpRuntime", () => {
         expect(fake.harnesses.flatMap((h) => h.turns)).toHaveLength(2),
       );
       const [harness] = fake.harnesses;
-      expect(harness?.opened.map(names)).toEqual([["docs", "buzz"]]);
-      expect(names(harness?.sent("session/load")[0]?.params)).toEqual(["buzz"]);
+      expect(harness?.opened.map(names)).toEqual([["docs", "buzz"], ["buzz"]]);
+      expect(harness?.sent("session/load")).toHaveLength(0);
     });
 
     it("loads the saved session and sends only what it hasn't seen, without instructions", async () => {

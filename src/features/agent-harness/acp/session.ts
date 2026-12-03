@@ -195,7 +195,7 @@ export class AcpSession {
     public chosen: Choice = { provider: "", model: "" },
     /** Instructions that lead its first prompt, for a harness that takes no
      * system prompt. */
-    private preamble = "",
+    public preamble = "",
   ) {}
   /** Says which of its MCP servers failed to start, after its prompt. */
   mcpNote = "";

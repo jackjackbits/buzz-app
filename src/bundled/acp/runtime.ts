@@ -104,6 +104,7 @@ import type { AcpMcp } from "../../features/agent-harness/acp/types";
 import {
   acpServers,
   mcpFingerprint,
+  mcpGeneration,
   mcpPaused,
   mcpValues,
   reportMcpFailures,
@@ -144,14 +145,25 @@ type Snap = Readonly<{
   sections?: SectionChoices;
   /** The folder a plugin gave its conversation, which it works in. */
   folder?: string;
-  /** The MCP list it starts, as `mcpFingerprint`: a change to it reopens. */
-  mcp: string | null;
+  /** The saved settings its MCP list comes from, as it was pinned. */
+  saved: unknown;
+  /** That list, as `mcpFingerprint`, and its values' generation: a change to
+   * either opens a new session. */
+  mcp: string;
 }>;
 
 /** Everything a session is opened with, so a saved one resumes only while
  * none of it changed. The launch counts by its confirmation digest, never
  * its env values. */
-const contextOf = ({ config: c, team, name, added, sections, folder }: Snap) =>
+const contextOf = ({
+  config: c,
+  team,
+  name,
+  added,
+  sections,
+  folder,
+  mcp,
+}: Snap) =>
   digest(
     JSON.stringify([
       c.approval,
@@ -163,6 +175,8 @@ const contextOf = ({ config: c, team, name, added, sections, folder }: Snap) =>
       c.scope,
       replacedSections(sections),
       folder ?? "",
+      // Left out without a list, so sessions saved before lists still resume.
+      ...(mcp === NO_MCP ? [] : [mcp]),
     ]),
   );
 
@@ -213,15 +227,17 @@ type Entry = {
  * could no longer load. */
 export type AcpTranscript = Transcript & Readonly<{ missing?: number }>;
 
+const NO_MCP = JSON.stringify([null, 0]);
+
 /** The agent's MCP servers for a new or reopened session, values included.
  * Without a handle, or while its list is paused, only the Buzz tools. */
 async function mcpOf(
-  entry: Readonly<{ saved: unknown; handle?: AgentHandle }>,
+  saved: unknown,
+  handle: AgentHandle | undefined,
 ): Promise<AcpMcp> {
-  const { handle } = entry;
-  if (!handle || mcpPaused(entry.saved))
+  if (!handle || mcpPaused(saved))
     return { servers: [], disabledInherited: [], strict: true };
-  const list = startList(entry.saved);
+  const list = startList(saved);
   const values = list.servers.length ? await mcpValues(handle.pubkey) : {};
   return {
     ...list,
@@ -991,10 +1007,14 @@ export class AcpRuntime {
       ...(entry.name ? { name: entry.name } : {}),
       added: addedKey(this.added()),
       ...(entry.syncedModel ? { syncedModel: true } : {}),
-      mcp: mcpFingerprint(entry.saved),
+      saved: entry.saved,
+      mcp: JSON.stringify([
+        mcpFingerprint(entry.saved),
+        mcpGeneration(pubkeyOf(agent)),
+      ]),
     });
     const launchFor = async (
-      { config: c, team, name, sections, folder: assigned }: Snap,
+      { config: c, team, name, sections, folder: assigned, saved }: Snap,
       conversation?: string,
     ) => {
       // A conversation given its own folder starts there, and the folder must
@@ -1004,7 +1024,7 @@ export class AcpRuntime {
       const memory = await this.core(agent);
       return {
         workspace: cwd,
-        mcp: await mcpOf(entry),
+        mcp: await mcpOf(saved, entry.handle),
         systemPrompt: systemPrompt({
           scope: c.scope,
           cwd,

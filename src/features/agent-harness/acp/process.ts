@@ -443,6 +443,8 @@ export class AcpProcess {
           REQUEST_TIMEOUT_MS,
         )) as { configOptions?: unknown } | undefined;
         session.mcpNote = failures(result);
+        // Without a system prompt to carry it, the next prompt leads with it.
+        if (!hooks.systemPrompt) session.preamble = session.mcpNote;
         session.replaying = false;
         session.reopening = false;
         // An answer without options keeps what reopening reported.

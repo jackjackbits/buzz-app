@@ -287,7 +287,7 @@ if that desktop app is up and running.
   A device-list `ANTHROPIC_API_KEY` doesn't replace your own Claude setup.
   On Windows, the Anthropic key is saved only as `ANTHROPIC_API_KEY`.
 - **Settings → Agent details → MCP servers** gives a local Claude Code, Codex,
-  Goose or Pi agent its own MCP servers: a command it runs, or an HTTP URL.
+  Goose, Pi or generic ACP agent its own MCP servers: a command it runs, or an HTTP URL.
   The list syncs with the agent's settings to your other devices; the values of
   its environment variables and headers stay in this computer's credential
   store, and a server whose value isn't saved here says so. A device starts
@@ -312,7 +312,8 @@ if that desktop app is up and running.
   config on its next message.
 - If one of the agent's servers fails to start, its row says **Failed to
   start** and why, and the agent is told, so it can say which tools are
-  missing.
+  missing. A generic ACP agent reports this only when its harness answers
+  with goose-style `_meta.extensionResults`.
 - Editing a server keeps its switch as it was. A blank value keeps the saved
   one. If a list can't be used, **Reset MCP servers** clears it.
 - A goose agent starts a new session when its MCP servers, their values or

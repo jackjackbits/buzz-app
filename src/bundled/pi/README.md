@@ -56,8 +56,8 @@ conversations.
   launch one, without any `BUZZMCP_*` name, plus its own values. Its error output is dropped.
 - An HTTP server gets its values as headers.
 - Each server has 10 seconds to start and list its tools; one that fails is
-  left out and named, with its error's type only, in the `mcp-servers`
-  section. One that stops later fails its calls until its list changes.
+  left out and named, with its error's message, its values redacted, in the
+  `mcp-servers` section. One that stops later fails its calls until its list changes.
 - Tools are `mcp__<server>__<tool>`, shortened with a hash when invalid,
   over 64 characters, or taken, and found with `tool_search`.
 - A call ends only when its turn does, as in the other harnesses.

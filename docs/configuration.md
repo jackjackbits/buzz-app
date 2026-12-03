@@ -182,7 +182,8 @@ owner turned off.
 Any member of the agent's config channel, the agent included, can publish its
 settings. So a device starts the list only from a revision the agent's owner
 published; from anyone else's, the agent starts with no servers of its own and
-turns off none of the harness's, and its MCP servers section says why. The
+none of the harness's own servers either, and its MCP servers section says
+why. The
 owner's own saves never carry such a list forward: a save, a channel reseed or
 a History revert over another member's revision drops it.
 

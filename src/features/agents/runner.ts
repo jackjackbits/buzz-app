@@ -3924,7 +3924,13 @@ export class AgentRunners {
       timers: this.host.timers(agent.key),
     });
     if (!fence.current) return false;
-    this.countTimerOccurrence(agent.key, timer, fence.state);
+    const { state, object } = fence;
+    this.countTimerOccurrence(
+      agent.key,
+      timer,
+      state,
+      state && state.used >= timer.n ? undefined : object.value,
+    );
     return true;
   }
 

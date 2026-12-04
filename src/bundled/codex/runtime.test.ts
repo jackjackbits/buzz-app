@@ -3460,6 +3460,7 @@ it("starts an agent server named like a Codex config server that's turned off", 
     command: "agent-tool",
     args: [],
     env: {},
+    enabled: true,
   });
 });
 it("tells the agent and its owner which of its servers failed to start", async () => {

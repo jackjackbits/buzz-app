@@ -4321,9 +4321,16 @@ export class CodexRuntime {
       ...Object.fromEntries(
         (list?.servers ?? []).map((s) => [
           s.name,
+          // Codex merges this over the config's entry key by key, so a
+          // config `enabled = false` would stay without this.
           s.transport === "stdio"
-            ? { command: s.command, args: s.args, env: valuesOf(s, values) }
-            : { url: s.url, http_headers: valuesOf(s, values) },
+            ? {
+                command: s.command,
+                args: s.args,
+                env: valuesOf(s, values),
+                enabled: true,
+              }
+            : { url: s.url, http_headers: valuesOf(s, values), enabled: true },
         ]),
       ),
     };

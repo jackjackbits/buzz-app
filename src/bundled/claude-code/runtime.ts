@@ -328,8 +328,8 @@ const baseOf = (systemPrompt: string) =>
 /** A turn's run returns once Claude has it, so this bounds only the hand-over. */
 export const HANDOVER_MS = 2 * 60_000;
 
-/** The sweep of MCP files an earlier run of the app left, started by its
- * first write: once per app, as every runtime shares the folder. */
+/** The sweep of MCP files an earlier run of the app left, started by the
+ * first local runtime: once per app, as every runtime shares the folder. */
 let swept: Promise<void> | undefined;
 
 export class ClaudeRuntime {
@@ -381,18 +381,13 @@ export class ClaudeRuntime {
   /** Where a local process's copies of Claude Code's own servers go: a file
    * in Buzz's private folder, which only the user can open. */
   private mcpFile() {
-    const { privateFolder, writeFile, removeFile, listEntries } = this.host;
+    const { privateFolder, writeFile, removeFile } = this.host;
     if (this.target || !privateFolder || !writeFile || !removeFile) return {};
     const host = this.host;
     return {
       mcpFile: async (config: Readonly<Record<string, unknown>>) => {
         const folder = await privateFolder.call(host, "claude-code-mcp");
-        // Files a crash left behind, once, before this app writes any.
-        swept ??= (async () => {
-          for (const name of (await listEntries?.call(host, folder)) ?? [])
-            if (name.endsWith(".json"))
-              await removeFile.call(host, `${folder}/${name}`);
-        })().catch(() => {});
+        // No write races the sweep of files a crash left behind.
         await swept;
         const path = `${folder}/${crypto.randomUUID()}.json`;
         await writeFile.call(
@@ -487,7 +482,17 @@ export class ClaudeRuntime {
     private readonly gatewayRoute?: (
       agent: AgentKey,
     ) => EligibleRoute | undefined,
-  ) {}
+  ) {
+    const { privateFolder, removeFile, listEntries } = host;
+    if (target || !privateFolder || !removeFile || !listEntries) return;
+    // Files a crash left behind, secrets and all, gone before any write.
+    swept ??= (async () => {
+      const folder = await privateFolder.call(host, "claude-code-mcp");
+      for (const name of await listEntries.call(host, folder))
+        if (name.endsWith(".json"))
+          await removeFile.call(host, `${folder}/${name}`).catch(() => {});
+    })().catch(() => {});
+  }
 
   /** A failed turn's error as its report says it, such as where to fix
    * Claude's credentials. */

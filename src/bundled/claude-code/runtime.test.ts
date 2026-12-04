@@ -6471,7 +6471,7 @@ it.each([
   expect(started?.options.mcpSlots).toEqual(slots);
 });
 
-it("removes the MCP files an earlier run left before writing its first", async () => {
+it("removes the MCP files an earlier run left as it starts, past a failed one", async () => {
   const mention = message("2", "@Claude hi", {
     tags: [
       ["h", channel],
@@ -6492,22 +6492,30 @@ it("removes the MCP files an earlier run left before writing its first", async (
     },
     files: {
       privateFolder: async () => "/private",
-      listEntries: async () => ["left.json", "other.txt"],
-      removeFile: async (path: string) => void calls.push(`remove ${path}`),
+      listEntries: async () => ["stuck.json", "left.json", "other.txt"],
+      removeFile: async (path: string) => {
+        calls.push(`remove ${path}`);
+        if (path.endsWith("stuck.json")) throw new Error("Busy");
+      },
       writeFile: async (path: string) => void calls.push(`write ${path}`),
     } as unknown as Pick<
       Host,
       "privateFolder" | "writeFile" | "removeFile" | "listEntries"
     >,
   });
+  await flush(10);
+  // Swept with no launch at all.
+  expect(calls).toEqual([
+    "remove /private/stuck.json",
+    "remove /private/left.json",
+  ]);
   runtime.sync([{ key: self, pubkey: self, config } as unknown as Agent]);
   await flush(10);
   await deliver({ type: "mention", event: mention }, {
     config,
   } as unknown as Partial<Delivery>);
   await flush(10);
-  expect(calls[0]).toBe("remove /private/left.json");
-  expect(calls[1]).toMatch(/^write \/private\/.+\.json$/);
+  expect(calls[2]).toMatch(/^write \/private\/.+\.json$/);
   expect(calls).not.toContain("remove /private/other.txt");
 });
 

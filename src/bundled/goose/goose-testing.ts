@@ -125,6 +125,8 @@ export function fakeSpawn(
     http?: boolean;
     /** Extension keys goose's own config lists. */
     extensions?: readonly string[];
+    /** Plugin MCP servers goose loads that its config doesn't list. */
+    plugins?: readonly string[];
     /** Why each extension of this name fails as a session opens. */
     extensionErrors?: Readonly<Record<string, string>>;
     /** Whether goose says it can resume a saved session. */
@@ -620,6 +622,18 @@ export function fakeSpawn(
               configKey,
               enabled: true,
             })),
+          });
+        case "_goose/unstable/session/extensions/list":
+          return reply(id, {
+            extensions: [
+              ...(options.extensions ?? []),
+              ...(options.plugins ?? []),
+            ]
+              .filter((key) => !fake.removed.includes(`${sessionId} ${key}`))
+              .map((extensionKey) => ({
+                extension: { type: "stdio", name: extensionKey },
+                extensionKey,
+              })),
           });
         case "_goose/unstable/session/extensions/remove":
           fake.removed.push(`${sessionId} ${params.extensionKey}`);

@@ -2002,11 +2002,25 @@ describe("resuming a saved session", () => {
                   ],
                 },
               }
-            : method === "_goose/unstable/session/extensions/remove"
-              ? removeError
-                ? { error: removeError(String(params.extensionKey)) }
-                : { result: {} }
-              : undefined,
+            : method === "_goose/unstable/session/extensions/list"
+              ? {
+                  result: {
+                    extensions: [
+                      "kept",
+                      "other",
+                      "docs",
+                      "buzz",
+                      "Plugin Docs",
+                    ].map((name) => ({
+                      extensionKey: name.replace(" ", "").toLowerCase(),
+                    })),
+                  },
+                }
+              : method === "_goose/unstable/session/extensions/remove"
+                ? removeError
+                  ? { error: removeError(String(params.extensionKey)) }
+                  : { result: {} }
+                : undefined,
       });
     const withEnv = {
       name: "docs",
@@ -2079,6 +2093,9 @@ describe("resuming a saved session", () => {
       const gone = removed(harness);
       expect(gone).toContain("other");
       expect(gone).toContain("extensionmanager");
+      expect(gone).toContain("plugindocs");
+      expect(gone).not.toContain("docs");
+      expect(gone).not.toContain("buzz");
       expect(gone).not.toContain("kept");
       expect(gone).not.toContain("developer");
       expect(gone).not.toContain("off");

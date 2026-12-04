@@ -7,6 +7,7 @@ import {
   REQUEST_TIMEOUT_MS,
   SAVED,
   STOP_TIMEOUT_MS,
+  TOOL_SERVER,
 } from "../../features/agent-harness/acp/process";
 import type {
   AcpSession,
@@ -81,6 +82,13 @@ const databricks = (): Record<string, string> => {
   const host = import.meta.env.VITE_BUZZ_DATABRICKS_HOST;
   return host ? { DATABRICKS_HOST: host } : {};
 };
+
+/** goose's `name_to_key`: the key it gives an extension of this name. */
+const extensionKey = (name: string) =>
+  name
+    .replace(/\s/g, "")
+    .replace(/[^A-Za-z0-9_-]/g, "_")
+    .toLowerCase();
 
 /** Names goose gives its own built-in extensions (`PLATFORM_EXTENSIONS` and
  * its default `developer` in v1.61.0), which an agent's server can't take. */
@@ -237,11 +245,26 @@ export const GOOSE: AcpHooks = {
   ) => {
     // A session `enabledExtensions` opened has only what it lists.
     if (selects(servers)) return;
-    const kept = new Set([
-      "developer",
-      ...on.filter((n) => !NOT_OFFERED.has(n)),
+    const kept = new Set(
+      [
+        "developer",
+        ...on.filter((n) => !NOT_OFFERED.has(n)),
+        ...servers.map((s) => s.name),
+        TOOL_SERVER,
+      ].map(extensionKey),
+    );
+    // The session's own list also has goose's plugin MCP servers, which its
+    // config list doesn't.
+    const { extensions = [] } = (await goose.request(
+      "_goose/unstable/session/extensions/list",
+      { sessionId },
+      untimed ? undefined : REQUEST_TIMEOUT_MS,
+    )) as { extensions?: { extensionKey: string }[] };
+    const loaded = new Set([
+      ...inherited,
+      ...extensions.map((e) => e.extensionKey),
     ]);
-    for (const extensionKey of inherited.filter((n) => !kept.has(n)))
+    for (const extensionKey of [...loaded].filter((n) => !kept.has(n)))
       await goose
         .request(
           "_goose/unstable/session/extensions/remove",

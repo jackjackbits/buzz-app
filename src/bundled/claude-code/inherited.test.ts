@@ -98,9 +98,11 @@ describe("claudeChanged", () => {
     return new TextEncoder().encode(text);
   };
   /** A process's baseline, as its spawn reads it. */
-  const spawned = async (folder: string) => ({
+  const ON = ["github", "db"];
+  const spawned = async (folder: string, on = ON) => ({
     folder,
-    print: Promise.resolve((await claudeSnapshot(read, folder)).print),
+    on,
+    print: Promise.resolve((await claudeSnapshot(read, folder)).print(on)),
   });
   const edit = (path: string, servers: unknown) => {
     now = { ...now, [path]: JSON.stringify({ mcpServers: servers }) };
@@ -119,6 +121,13 @@ describe("claudeChanged", () => {
     expect(await claudeChanged(read, started)).toBe(false);
     edit("~/.claude.json", { github: { command: "gh", args: ["--x"] } });
     expect(await claudeChanged(read, started)).toBe(true);
+  });
+
+  it("ignores a change to a server the agent hasn't turned on", async () => {
+    now = disk();
+    const started = [await spawned("~/one", ["db"])];
+    edit("~/.claude.json", { github: { command: "gh", args: ["--x"] } });
+    expect(await claudeChanged(read, started)).toBe(false);
   });
 
   it("shows a change when one of two processes is stale", async () => {
@@ -145,7 +154,7 @@ describe("claudeChanged", () => {
     now = disk();
     const started = [await spawned("~/one")];
     now = { ...now, "~/one/.mcp.json": "{" };
-    expect((await claudeSnapshot(read, "~/one")).print).toBeUndefined();
+    expect((await claudeSnapshot(read, "~/one")).print(ON)).toBeUndefined();
     expect(await claudeChanged(read, started)).toBe(false);
   });
 
@@ -158,7 +167,8 @@ describe("claudeChanged", () => {
     now = { ...disk(), "~/.claude.json": user([]) };
     const started = {
       folder: "~/one",
-      print: claudeSnapshot(read, "~/one", resolve).then((s) => s.print),
+      on: ON,
+      print: claudeSnapshot(read, "~/one", resolve).then((s) => s.print(ON)),
     };
     expect(await claudeChanged(read, [started], resolve)).toBe(false);
     now = { ...now, "~/.claude.json": user(["db"]) };
@@ -172,7 +182,7 @@ describe("claudeChanged", () => {
       if (path === ".mcp.json") throw new Error("Permission denied");
       return read(path, options);
     };
-    expect((await claudeSnapshot(denied, "~/one")).print).toBeUndefined();
+    expect((await claudeSnapshot(denied, "~/one")).print(ON)).toBeUndefined();
     expect(await claudeChanged(denied, started)).toBe(false);
   });
 
@@ -184,7 +194,7 @@ describe("claudeChanged", () => {
     const listing = claudeSnapshot(read, "~/one", undefined, user);
     const reads = {
       user,
-      folders: new Map([["~/one", listing.then((s) => s.print)]]),
+      folders: new Map([["~/one", listing]]),
     };
     expect(await claudeChanged(read, started, undefined, reads)).toBe(false);
     await listing;

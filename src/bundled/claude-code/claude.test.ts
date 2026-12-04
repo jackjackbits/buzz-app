@@ -1223,7 +1223,7 @@ it("starts none of Claude's own MCP servers but those the agent turned on, from 
       nativeMcp: async () => ({
         servers: [],
         definitions: { github, other: { command: "other" } },
-        print: "",
+        print: () => "",
       }),
       mcpFile: async (config) => {
         written.push(config);

@@ -493,7 +493,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
             user
               ? {
                   user,
-                  folders: new Map([[workspace, listing.then((s) => s.print)]]),
+                  folders: new Map([[workspace, listing]]),
                 }
               : undefined,
           ),

@@ -156,6 +156,7 @@ function setup(
     recommended?: RecommendedRun;
     /** Extension keys goose's own config lists. */
     extensions?: readonly string[];
+    plugins?: readonly string[];
     /** The agent config's signed `mcpServers`. */
     mcpServers?: unknown;
     /** Why each extension of this name fails as a session opens. */
@@ -166,6 +167,7 @@ function setup(
 ) {
   const fake = fakeSpawn({
     ...(options.extensions && { extensions: options.extensions }),
+    ...(options.plugins && { plugins: options.plugins }),
     ...(options.extensionErrors && {
       extensionErrors: options.extensionErrors,
     }),
@@ -1460,11 +1462,14 @@ describe("GooseRuntime", () => {
     const { deliver, goose } = setup({
       mcpServers,
       extensions: ["nativeprobe", "kept"],
+      plugins: ["plugin-docs"],
     });
     await deliver(message("1", "@Gander hi"));
     await flush(100);
     expect(goose()?.opened[0]?._meta).not.toHaveProperty("enabledExtensions");
     expect(goose()?.removed).toContain("session-1 kept");
+    expect(goose()?.removed).toContain("session-1 plugin-docs");
+    expect(goose()?.removed).not.toContain("session-1 docs");
     expect(goose()?.removed).not.toContain("session-1 nativeprobe");
     expect(goose()?.removed).not.toContain("session-1 developer");
   });

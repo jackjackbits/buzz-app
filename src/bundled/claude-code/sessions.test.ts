@@ -173,11 +173,10 @@ const answered = (
 
 it("keeps the MCP config a process read at spawn, a spare's too, and lists only running ones", async () => {
   let config = "spare-time";
-  const nativeMcp = async () => ({
-    servers: [],
-    definitions: {},
-    print: config,
-  });
+  const nativeMcp = async () => {
+    const read = config;
+    return { servers: [], definitions: {}, print: () => read };
+  };
   const { pool, spare, live } = withSpare({ nativeMcp });
   spare.warm({ cwd: "/work", model: "opus", nativeMcp });
   await flush();

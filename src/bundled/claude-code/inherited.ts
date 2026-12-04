@@ -57,19 +57,6 @@ function definition(server: unknown) {
   ];
 }
 
-/** How a folder's local scope turns its project's servers on and off,
- * kept beside the tables: Claude's own toggles write these lists. */
-function toggles(local: unknown) {
-  const l = (local ?? {}) as Record<string, unknown>;
-  const names = (v: unknown) =>
-    Array.isArray(v) ? v.filter((n) => typeof n === "string").sort() : null;
-  return [
-    names(l.disabledMcpServers),
-    names(l.enabledMcpServers),
-    l.enableAllProjectMcpServers ?? null,
-  ];
-}
-
 /** One read of `~/.claude.json`, which every folder's snapshot can share. */
 export const claudeUserConfig = (readFile: ReadFile) =>
   json(readFile, "~/.claude.json");
@@ -79,9 +66,9 @@ export type ClaudeSnapshot = Readonly<{
   /** Each server's definition as its config has it, secrets included, by
    * name: for a launch's `--mcp-config`, never a print. */
   definitions: Readonly<Record<string, unknown>>;
-  /** The servers' definitions, without secrets; undefined when a file
-   * couldn't be parsed. */
-  print: string | undefined;
+  /** The definitions of the servers `on` names, without secrets; undefined
+   * when a file couldn't be parsed. */
+  print: (on: readonly string[]) => string | undefined;
 }>;
 
 /** The servers in `~/.claude.json` and, for a session in `cwd`, its local
@@ -95,7 +82,7 @@ export async function claudeSnapshot(
   resolve?: (path: string) => Promise<string>,
   user?: Promise<unknown>,
 ): Promise<ClaudeSnapshot> {
-  if (!readFile) return { servers: [], definitions: {}, print: "[]" };
+  if (!readFile) return { servers: [], definitions: {}, print: () => "[]" };
   const [mine, project, folder] = await Promise.all([
     user ?? claudeUserConfig(readFile),
     cwd ? json(readFile, ".mcp.json", cwd) : undefined,
@@ -131,17 +118,16 @@ export async function claudeSnapshot(
       return [{ name, source }];
     }),
   );
-  const print =
+  // Only the servers turned on start, so only theirs can need a restart.
+  const print = (on: readonly string[]) =>
     mine === null || project === null
       ? undefined
-      : JSON.stringify([
-          ...tables.map(([config]) =>
-            Object.entries(table(config))
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([name, server]) => [name, definition(server)]),
-          ),
-          toggles(local),
-        ]);
+      : JSON.stringify(
+          Object.keys(definitions)
+            .filter((name) => on.includes(name))
+            .sort()
+            .map((name) => [name, definition(definitions[name])]),
+        );
   return { servers, definitions, print };
 }
 
@@ -154,7 +140,7 @@ export const claudeInherited = async (
  * its read of `~/.claude.json` and the prints of the folders it read. */
 export type ClaudeReads = Readonly<{
   user: Promise<unknown>;
-  folders: ReadonlyMap<string, Promise<string | undefined>>;
+  folders: ReadonlyMap<string, Promise<ClaudeSnapshot>>;
 }>;
 
 /** Whether any process `started` with other servers than its folder has
@@ -165,6 +151,7 @@ export async function claudeChanged(
   readFile: ReadFile | undefined,
   started: readonly Readonly<{
     folder: string;
+    on: readonly string[];
     print: Promise<string | undefined>;
   }>[],
   resolve?: (path: string) => Promise<string>,
@@ -174,18 +161,17 @@ export async function claudeChanged(
   const user = reads?.user ?? claudeUserConfig(readFile);
   const now = new Map(reads?.folders);
   const fresh = (folder: string) => {
-    let print = now.get(folder);
-    if (!print) {
-      print = claudeSnapshot(readFile, folder, resolve, user).then(
-        (s) => s.print,
-      );
-      now.set(folder, print);
+    let snapshot = now.get(folder);
+    if (!snapshot) {
+      snapshot = claudeSnapshot(readFile, folder, resolve, user);
+      now.set(folder, snapshot);
     }
-    return print;
+    return snapshot;
   };
   const changed = await Promise.all(
-    started.map(async ({ folder, print }) => {
-      const [then, current] = await Promise.all([print, fresh(folder)]);
+    started.map(async ({ folder, on, print }) => {
+      const [then, snapshot] = await Promise.all([print, fresh(folder)]);
+      const current = snapshot.print(on);
       return then !== undefined && current !== undefined && then !== current;
     }),
   );

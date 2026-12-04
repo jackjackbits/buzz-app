@@ -207,7 +207,11 @@ export class ClaudeProcess {
   /** Claude Code's own MCP servers as this process loaded them, at spawn,
    * with the folder it read them for. Never replaced. */
   nativeMcp:
-    | Readonly<{ folder: string; print: Promise<string | undefined> }>
+    | Readonly<{
+        folder: string;
+        on: readonly string[];
+        print: Promise<string | undefined>;
+      }>
     | undefined;
   private protection: ClaudeProtection | undefined;
   private protectionLifetime = new AbortController();
@@ -555,7 +559,10 @@ export class ClaudeProcess {
     if (native)
       claude.nativeMcp = {
         folder: launch.cwd,
-        print: native.then((snapshot) => snapshot?.print),
+        on: mcp?.enabledInherited ?? [],
+        print: native.then((snapshot) =>
+          snapshot?.print(mcp?.enabledInherited ?? []),
+        ),
       };
     // Checked once, only when Buzz first attributes this process.
     let inherited: Promise<boolean | undefined> | undefined;

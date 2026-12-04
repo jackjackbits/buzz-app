@@ -300,10 +300,11 @@ if that desktop app is up and running.
   Protected agents and security reviews run no MCP servers but Buzz's own.
 - The servers in a harness's own config, such as `~/.codex/config.toml`,
   Claude Code's `~/.claude.json` (its own servers and those it keeps for a
-  folder) and a project's `.mcp.json`, or goose's extensions, are listed with
+  folder), its organization-managed `managed-mcp.json` and a project's
+  `.mcp.json`, or goose's extensions, are listed with
   a switch. They're off for an agent until you switch them on. Claude Code
   starts only the ones you switched on, copied from its config into a file
-  only you can read, so its plugin and managed MCP servers don't load. goose
+  only you can read, so its plugin MCP servers don't load. goose
   always runs its developer tools and never offers its Extension Manager. A
   goose agent whose own command server has environment variables starts
   goose's extensions with the session and then removes the ones that are off.

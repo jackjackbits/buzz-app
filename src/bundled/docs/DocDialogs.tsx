@@ -16,7 +16,7 @@ import { DocAuthor, DocTime } from "./DocMetadata";
 import readerStyles from "./DocsPage.module.css";
 import { useDocsUi } from "./ui";
 import { DocImageNotice, useDocImages } from "./doc-images";
-import { DOC_PAGE, docUrl, type Doc, type DocCard } from "./model";
+import { docUrl, type Doc, type DocCard } from "./model";
 import type { DocsWorkspace } from "./workspace";
 import { Avatar } from "../../shared/design-system/ui/Avatar";
 import { Button } from "../../shared/design-system/ui/Button";
@@ -313,13 +313,15 @@ export function DocHistoryMenu({
   onSelect(revision: string, offset: number): void;
 }) {
   const [open, setOpen] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [cursors, setCursors] = useState<readonly string[]>([]);
+  const [pages, setPages] = useState<
+    readonly { offset: number; cursor: string | undefined }[]
+  >([]);
+  const { offset, cursor } = pages.at(-1) ?? { offset: 0, cursor: undefined };
   const { page, error, busy, retry } = useRevisions(
     doc,
     workspace,
     offset,
-    cursors[offset / DOC_PAGE - 1],
+    cursor,
     open,
   );
   const authors = useMemo(
@@ -335,8 +337,7 @@ export function DocHistoryMenu({
       onOpenChange={(open) => {
         setOpen(open);
         if (!open) {
-          setOffset(0);
-          setCursors([]);
+          setPages([]);
         }
       }}
     >
@@ -421,10 +422,13 @@ export function DocHistoryMenu({
             disabled={busy}
             closeOnClick={false}
             onClick={() => {
-              const next = page.nextCursor;
-              if (next)
-                setCursors([...cursors.slice(0, offset / DOC_PAGE), next]);
-              setOffset(offset + DOC_PAGE);
+              setPages([
+                ...pages,
+                {
+                  offset: offset + page.revisions.length,
+                  cursor: page.nextCursor,
+                },
+              ]);
             }}
           >
             Load older revisions
@@ -440,7 +444,7 @@ export function DocHistoryMenu({
             disabled={busy}
             closeOnClick={false}
             onClick={() => {
-              setOffset(Math.max(0, offset - DOC_PAGE));
+              setPages(pages.slice(0, -1));
             }}
           >
             Newer revisions

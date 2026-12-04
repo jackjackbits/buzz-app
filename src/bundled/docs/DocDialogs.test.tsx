@@ -80,7 +80,7 @@ it("retries history, pages the open submenu, and selects with the retained offse
   await userEvent.click(
     await screen.findByRole("menuitem", { name: /Older plan/ }),
   );
-  expect(onSelect).toHaveBeenCalledWith(doc.revision, 100);
+  expect(onSelect).toHaveBeenCalledWith(doc.revision, 1);
   await waitFor(() =>
     expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
   );

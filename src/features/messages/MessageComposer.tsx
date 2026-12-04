@@ -36,6 +36,7 @@ import { useEffectEvent } from "react";
 import { useMessageEditScope } from "./MessageEditScope";
 import { selectNewestMessage } from "./message-selection";
 import { useMessageDeletion } from "./MessageManagement";
+import { useComposerNotice } from "./ComposerNotice";
 import { animate, useReducedMotion } from "motion/react";
 import {
   ToastNotice,
@@ -1466,7 +1467,9 @@ function Composer({
   const bringing = useBringAgents(session, agents, channelId, () => {
     if (permitted.current) input.current?.focus();
   });
+  const notice = useComposerNotice();
   const outside = useOutsideMentions({
+    confirm: notice.show,
     session,
     channelId,
     channelName,
@@ -4519,6 +4522,7 @@ function Composer({
         )}
       <ComposerDockSlot dockRef={composerView ? dockRef : undefined}>
         {active && !editing.target && !submission ? outside.strip : null}
+        {active && !submission ? notice.element : null}
         <form
           ref={form}
           className={styles.composer}

@@ -328,6 +328,10 @@ const baseOf = (systemPrompt: string) =>
 /** A turn's run returns once Claude has it, so this bounds only the hand-over. */
 export const HANDOVER_MS = 2 * 60_000;
 
+/** The sweep of MCP files an earlier run of the app left, started by its
+ * first write: once per app, as every runtime shares the folder. */
+let swept: Promise<void> | undefined;
+
 export class ClaudeRuntime {
   private disposed = false;
   private readonly confirmedRemote = new Set<AgentKey>();
@@ -377,18 +381,26 @@ export class ClaudeRuntime {
   /** Where a local process's copies of Claude Code's own servers go: a file
    * in Buzz's private folder, which only the user can open. */
   private mcpFile() {
-    const { privateFolder, writeFile, removeFile } = this.host;
+    const { privateFolder, writeFile, removeFile, listEntries } = this.host;
     if (this.target || !privateFolder || !writeFile || !removeFile) return {};
+    const host = this.host;
     return {
       mcpFile: async (config: Readonly<Record<string, unknown>>) => {
-        const folder = await privateFolder.call(this.host, "claude-code-mcp");
+        const folder = await privateFolder.call(host, "claude-code-mcp");
+        // Files a crash left behind, once, before this app writes any.
+        swept ??= (async () => {
+          for (const name of (await listEntries?.call(host, folder)) ?? [])
+            if (name.endsWith(".json"))
+              await removeFile.call(host, `${folder}/${name}`);
+        })().catch(() => {});
+        await swept;
         const path = `${folder}/${crypto.randomUUID()}.json`;
         await writeFile.call(
-          this.host,
+          host,
           path,
           new TextEncoder().encode(JSON.stringify(config)),
         );
-        return { path, remove: () => removeFile.call(this.host, path) };
+        return { path, remove: () => removeFile.call(host, path) };
       },
     };
   }
@@ -431,6 +443,7 @@ export class ClaudeRuntime {
       | "privateFolder"
       | "writeFile"
       | "removeFile"
+      | "listEntries"
     > & {
       /** The host's typed calls, built once: history read with them is kept
        * for them and shared with the agents' usage. Absent on an execution

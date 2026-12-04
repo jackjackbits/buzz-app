@@ -166,6 +166,11 @@ function setup(
     gatewayRoute?: ConstructorParameters<typeof ClaudeRuntime>[14];
     resolveDirectory?: Host["resolveDirectory"];
     readFile?: Host["readFile"];
+    /** The private-folder calls the launch's MCP file takes. */
+    files?: Pick<
+      Host,
+      "privateFolder" | "writeFile" | "removeFile" | "listEntries"
+    >;
     /** Claude processes the host runs at once before it refuses one, as it
      * refuses past its limit on all plugins' processes. */
     claudeLimit?: number;
@@ -271,6 +276,7 @@ function setup(
     resolveDirectory: options.resolveDirectory,
     native,
     ...(options.readFile && { readFile: options.readFile }),
+    ...options.files,
   } as unknown as Host;
   const read = vi.fn(async (_filters: readonly ReadFilter[]) => thread);
   const memoryRead = vi.fn(
@@ -6463,6 +6469,46 @@ it.each([
   const started = claudes().find((process) => process.prompts.length);
   expect(started?.options.envAgent).toBe(self);
   expect(started?.options.mcpSlots).toEqual(slots);
+});
+
+it("removes the MCP files an earlier run left before writing its first", async () => {
+  const mention = message("2", "@Claude hi", {
+    tags: [
+      ["h", channel],
+      ["p", self],
+    ],
+  });
+  const calls: string[] = [];
+  const config = {
+    ...DEFAULT_CONFIG,
+    mcpServers: { servers: [], enabledInherited: ["gh"] },
+  };
+  const { runtime, deliver } = setup([], {
+    readFile: async (path: string) => {
+      if (!path.endsWith(".claude.json")) throw new Error("No such file");
+      return new TextEncoder().encode(
+        JSON.stringify({ mcpServers: { gh: { command: "gh" } } }),
+      );
+    },
+    files: {
+      privateFolder: async () => "/private",
+      listEntries: async () => ["left.json", "other.txt"],
+      removeFile: async (path: string) => void calls.push(`remove ${path}`),
+      writeFile: async (path: string) => void calls.push(`write ${path}`),
+    } as unknown as Pick<
+      Host,
+      "privateFolder" | "writeFile" | "removeFile" | "listEntries"
+    >,
+  });
+  runtime.sync([{ key: self, pubkey: self, config } as unknown as Agent]);
+  await flush(10);
+  await deliver({ type: "mention", event: mention }, {
+    config,
+  } as unknown as Partial<Delivery>);
+  await flush(10);
+  expect(calls[0]).toBe("remove /private/left.json");
+  expect(calls[1]).toMatch(/^write \/private\/.+\.json$/);
+  expect(calls).not.toContain("remove /private/other.txt");
 });
 
 it("starts no process for a presence answer that comes after the agent stops", async () => {

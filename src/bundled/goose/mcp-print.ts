@@ -97,9 +97,10 @@ export const printOn = (
   on: readonly string[],
 ) =>
   JSON.stringify(
-    definitions.filter((e) =>
-      on.includes((e as { configKey?: string }).configKey ?? ""),
-    ),
+    definitions.filter((e) => {
+      const key = (e as { configKey?: string }).configKey ?? "";
+      return on.includes(key) && !NOT_OFFERED.has(key);
+    }),
   );
 
 /** The MCP setup a session for the agent would start on now. */

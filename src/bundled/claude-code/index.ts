@@ -175,6 +175,9 @@ export const apply: PluginModule["apply"] = (ctx) => {
             privateFolder: host.privateFolder.bind(host),
             writeFile: host.writeFile.bind(host),
             removeFile: host.removeFile.bind(host),
+            ...(host.listEntries
+              ? { listEntries: host.listEntries.bind(host) }
+              : {}),
           }
         : {}),
     },

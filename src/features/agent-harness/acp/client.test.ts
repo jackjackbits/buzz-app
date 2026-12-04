@@ -2050,6 +2050,26 @@ describe("resuming a saved session", () => {
       expect(removed(harness)).toEqual([]);
     });
 
+    it("leaves out a switched-on goose built-in its config doesn't list, never sending null", async () => {
+      const harness = goose();
+      const acp = await start(harness, {}, GOOSE_MCP);
+      await acp.open({
+        cwd: "/work",
+        systemPrompt: "",
+        mcp: {
+          servers: [{ name: "docs", type: "http", url: "https://docs.test" }],
+          enabledInherited: ["todo", "kept"],
+        },
+      });
+      const [opened] = harness.sent("session/new");
+      const listed = (
+        opened?.params?._meta as { enabledExtensions?: unknown[] }
+      )?.enabledExtensions;
+      expect(listed).toContainEqual(kept);
+      expect(listed).not.toContain(null);
+      expect(listed).not.toContain(undefined);
+    });
+
     it("opens with the config extensions turned on and the agent's servers, never extensionmanager", async () => {
       const harness = goose();
       const acp = await start(harness, {}, GOOSE_MCP);

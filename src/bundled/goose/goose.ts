@@ -216,7 +216,8 @@ export const GOOSE: AcpHooks = {
             enabledExtensions: [
               DEVELOPER,
               ...inherited
-                .filter((e) => !NOT_OFFERED.has(e.name))
+                // A reserved name alone, without goose's entry, isn't loaded.
+                .filter((e) => e.extension && !NOT_OFFERED.has(e.name))
                 .map((e) => e.extension),
               ...servers.map((server) => ({ type: "mcp", server })),
               ...(buzz ? [{ type: "mcp", server: buzz }] : []),

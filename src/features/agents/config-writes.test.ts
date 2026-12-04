@@ -66,6 +66,33 @@ describe("online config writes", () => {
     expect(f.store.hadVersion(f.side.subject)).toBe(true);
   });
 
+  it("drops the head's transport tags and keeps its other tags", async () => {
+    const f = await setup();
+    await f.save("one", null);
+    const head = f.relay.head;
+    if (!head) throw new Error("fixture");
+    const transport = [
+      ["auth", "agent attestation"],
+      ["ms", "123"],
+      ["client-id", "agent"],
+    ];
+    f.relay.head = finalizeEvent(
+      {
+        kind: head.kind,
+        created_at: head.created_at,
+        content: head.content,
+        tags: [...head.tags, ...transport, ["client", "kept"]],
+      },
+      generateSecretKey(),
+    ) as RelayEvent;
+    expect(await f.save("two", f.relay.head.id)).toMatchObject({
+      status: "saved",
+    });
+    const names = f.relay.head.tags.map(([name]) => name);
+    expect(names).toContain("client");
+    for (const [name] of transport) expect(names).not.toContain(name);
+  });
+
   it("refuses offline before reading or sending, and when the connection drops before dispatch", async () => {
     const offline = await setup({ online: () => false });
     expect(await offline.save("x", null)).toMatchObject({

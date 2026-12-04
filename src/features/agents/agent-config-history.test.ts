@@ -305,6 +305,19 @@ describe("diff", () => {
 describe("revert", () => {
   const expected = { channel, d, type: "buzz.agent.instructions" as const };
 
+  it("drops transport tags from an agent-signed head and target", () => {
+    const transport = [
+      ["auth", "agent attestation"],
+      ["ms", "123"],
+      ["client-id", "agent"],
+    ];
+    const old = rev("r0", undefined, { tags: transport });
+    const head = rev("r1", "r0", { tags: [...transport, ["client", "kept"]] });
+    const names = revertTemplate(expected, head, old).tags.map(([n]) => n);
+    expect(names).toContain("client");
+    for (const [name] of transport) expect(names).not.toContain(name);
+  });
+
   it("publishes the old snapshot as op=update on the current head", () => {
     const old = rev("r0", undefined, {
       content: '{"version":1,"text":"old","extra":1}',

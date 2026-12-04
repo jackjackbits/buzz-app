@@ -77,7 +77,7 @@ describe("claudeInherited", () => {
       async (path: string, options?: { cwd?: string }) => {
         const key = options?.cwd ? `${options.cwd}/${path}` : path;
         if (key === broken) return new TextEncoder().encode("{");
-        if (!(key in on)) throw new Error("No such file");
+        if (on[key] === undefined) throw new Error("No such file");
         return new TextEncoder().encode(JSON.stringify(on[key]));
       };
 
@@ -90,8 +90,86 @@ describe("claudeInherited", () => {
       expect(snapshot.definitions["plugin:tools:db"]).toEqual({
         command: "/p/tools/db",
         args: ["/p/tools/x"],
+        env: { CLAUDE_PLUGIN_ROOT: "/p/tools" },
       });
       expect(snapshot.definitions).not.toHaveProperty("plugin:off:gone");
+    });
+
+    const plugin = (extra: Record<string, unknown>) =>
+      claudeSnapshot(reading(disk(extra)), "~/work", resolve);
+    const pluginNames = (snapshot: { servers: readonly { name: string }[] }) =>
+      snapshot.servers
+        .map((s) => s.name)
+        .filter((name) => name.startsWith("plugin:"));
+
+    it("reads a plugin's flat .mcp.json and names it by its manifest", async () => {
+      const snapshot = await plugin({
+        "/p/tools/.mcp.json": { gh: { type: "http", url: "https://gh" } },
+        "/p/tools/.claude-plugin/plugin.json": { name: "kit" },
+      });
+      expect(pluginNames(snapshot)).toEqual(["plugin:kit:gh"]);
+      // A remote server gets no environment.
+      expect(snapshot.definitions["plugin:kit:gh"]).toEqual({
+        type: "http",
+        url: "https://gh",
+      });
+    });
+
+    it("reads the server files plugin.json lists inside the plugin", async () => {
+      const snapshot = await plugin({
+        "/p/tools/.mcp.json": undefined,
+        "/p/tools/.claude-plugin/plugin.json": {
+          mcpServers: ["./servers/a.json", { b: { command: "b" } }],
+        },
+        "/p/tools/./servers/a.json": { mcpServers: { a: { command: "a" } } },
+      });
+      expect(pluginNames(snapshot)).toEqual([
+        "plugin:tools:a",
+        "plugin:tools:b",
+      ]);
+    });
+
+    it("lists no plugin server, and no restart print, for a path out of the plugin", async () => {
+      const snapshot = await plugin({
+        "/p/tools/.claude-plugin/plugin.json": { mcpServers: "../evil.json" },
+        "/p/evil.json": { mcpServers: { evil: { command: "evil" } } },
+      });
+      expect(pluginNames(snapshot)).toEqual([]);
+      expect(snapshot.print([])).toBeUndefined();
+    });
+
+    it("skips an enabled plugin installed only for another folder", async () => {
+      const snapshot = await plugin({
+        "~/.claude/settings.json": {
+          enabledPlugins: { "tools@market": true, "else@market": true },
+        },
+        "~/.claude/plugins/installed_plugins.json": {
+          plugins: {
+            "else@market": [
+              { scope: "project", projectPath: "/x", installPath: "/p/else" },
+            ],
+            "tools@market": [
+              { scope: "user", installPath: "/p/old" },
+              {
+                scope: "project",
+                projectPath: "/home/me/work",
+                installPath: "/p/tools",
+              },
+            ],
+          },
+        },
+      });
+      // This folder's install wins over the user's.
+      expect(pluginNames(snapshot)).toEqual(["plugin:tools:db"]);
+    });
+
+    it("lists no plugin server when a matched install has no path", async () => {
+      const snapshot = await plugin({
+        "~/.claude/plugins/installed_plugins.json": {
+          plugins: { "tools@market": [{ scope: "user" }] },
+        },
+      });
+      expect(pluginNames(snapshot)).toEqual([]);
     });
 
     it.each([

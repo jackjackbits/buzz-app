@@ -2598,7 +2598,8 @@ export class ClaudeRuntime {
         const sections = sectionsOf(handle, key);
         // Read once: for the names the agent's servers can't take, and for
         // the definitions the process copies.
-        const snapshot = this.nativeMcp().nativeMcp?.(cwd);
+        // A protected launch reads none.
+        const snapshot = gate ? undefined : this.nativeMcp().nativeMcp?.(cwd);
         return {
           ...where(entry.config),
           ...(snapshot ? { nativeMcp: () => snapshot } : {}),

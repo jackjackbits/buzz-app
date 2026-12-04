@@ -85,14 +85,70 @@ function rooted(value: unknown, root: string): unknown {
   return value;
 }
 
+const plain = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+/** A plugin's server file's servers, wrapped in `mcpServers` or not, as
+ * Claude Code reads it; `null` when it can't be used. */
+const serverFile = (file: unknown) =>
+  file === undefined
+    ? {}
+    : plain(file)
+      ? plain(file.mcpServers)
+        ? file.mcpServers
+        : file
+      : null;
+
+/** The servers `plugin.json`'s `mcpServers` gives: inline, or files by
+ * relative paths inside `root`; `null` for any other shape, a path out of
+ * `root` or a file that can't be used. */
+async function manifestServers(
+  readFile: ReadFile,
+  root: string,
+  inline: unknown,
+): Promise<Record<string, unknown> | null> {
+  if (inline === undefined) return {};
+  if (plain(inline)) return inline;
+  const entries = Array.isArray(inline) ? inline : [inline];
+  const servers: Record<string, unknown> = {};
+  for (const entry of entries) {
+    if (plain(entry)) {
+      Object.assign(servers, entry);
+      continue;
+    }
+    if (
+      typeof entry !== "string" ||
+      entry.startsWith("/") ||
+      entry.split(/[\\/]/).includes("..")
+    )
+      return null;
+    const file = serverFile(await json(readFile, `${root}/${entry}`));
+    if (!file) return null;
+    Object.assign(servers, file);
+  }
+  return servers;
+}
+
+/** A plugin server as Claude Code starts it: `${CLAUDE_PLUGIN_ROOT}` made
+ * `root`, and a command given it in its environment too. */
+function pluginServer(server: unknown, root: string): unknown {
+  const s = rooted(server, root);
+  if (!plain(s) || s.url !== undefined) return s;
+  return {
+    ...s,
+    env: { ...(plain(s.env) ? s.env : {}), CLAUDE_PLUGIN_ROOT: root },
+  };
+}
+
 /** The MCP servers of the Claude Code plugins enabled for `folder`, named as
  * Claude names them, `plugin:<plugin>:<server>`. Claude keeps these in files
- * it doesn't document, so any that can't be read or parsed gives none. */
+ * it doesn't document, so any that can't be read or parsed gives none:
+ * `null`, which leaves the restart check alone. */
 async function claudePlugins(
   readFile: ReadFile,
   cwd?: string,
   folder?: string,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | null> {
   const settings = await Promise.all([
     json(readFile, "~/.claude/settings.json"),
     ...(cwd
@@ -106,7 +162,8 @@ async function claudePlugins(
     readFile,
     "~/.claude/plugins/installed_plugins.json",
   );
-  if (!installed || settings.includes(null)) return {};
+  if (installed === null || settings.includes(null)) return null;
+  if (installed === undefined) return {};
   const enabled: Record<string, unknown> = Object.assign(
     {},
     ...settings.map(
@@ -114,29 +171,38 @@ async function claudePlugins(
     ),
   );
   const plugins = (installed as { plugins?: unknown }).plugins;
-  if (!plugins || typeof plugins !== "object") return {};
+  if (!plain(plugins)) return null;
   const servers: Record<string, unknown> = {};
   for (const [id, installs] of Object.entries(plugins)) {
     if (enabled[id] !== true || !Array.isArray(installs)) continue;
-    // The user's install, or one for this project.
-    const install = installs.find(
-      (i) => i?.scope === "user" || (folder && i?.projectPath === folder),
-    ) as { installPath?: unknown } | undefined;
-    const root = install?.installPath;
-    if (typeof root !== "string") return {};
+    // This project's install, or else the user's; none here is not this
+    // folder's plugin.
+    const install = (installs.find(
+      (i) => folder && i?.projectPath === folder,
+    ) ?? installs.find((i) => i?.scope === "user")) as
+      | { installPath?: unknown }
+      | undefined;
+    if (!install) continue;
+    const root = install.installPath;
+    if (typeof root !== "string") return null;
     const [file, manifest] = await Promise.all([
       json(readFile, `${root}/.mcp.json`),
       json(readFile, `${root}/.claude-plugin/plugin.json`),
     ]);
-    if (file === null || manifest === null) return {};
-    const inline = (manifest as { mcpServers?: unknown } | undefined)
-      ?.mcpServers;
-    const name = id.split("@")[0];
+    if (manifest === null || (manifest !== undefined && !plain(manifest)))
+      return null;
+    const listed = serverFile(file);
+    const inline = await manifestServers(readFile, root, manifest?.mcpServers);
+    if (!listed || !inline) return null;
+    const name =
+      typeof manifest?.name === "string" && manifest.name
+        ? manifest.name
+        : id.split("@")[0];
     for (const [server, definition] of Object.entries({
-      ...table(file),
-      ...(inline && typeof inline === "object" ? inline : {}),
+      ...listed,
+      ...inline,
     }))
-      servers[`plugin:${name}:${server}`] = rooted(definition, root);
+      servers[`plugin:${name}:${server}`] = pluginServer(definition, root);
   }
   return servers;
 }
@@ -170,7 +236,7 @@ export async function claudeSnapshot(
     [local, "From your Claude Code config for this folder"],
     [project, "From this project's .mcp.json"],
     [mine, "From your Claude Code config"],
-    [{ mcpServers: plugins }, "From a Claude Code plugin"],
+    [{ mcpServers: plugins ?? {} }, "From a Claude Code plugin"],
   ] as const;
   const PROJECT = 1;
   // The names the folder's local scope turned off, as Claude's own toggle
@@ -201,7 +267,7 @@ export async function claudeSnapshot(
   );
   // Only the servers turned on start, so only theirs can need a restart.
   const print = (on: readonly string[]) =>
-    mine === null || project === null
+    mine === null || project === null || plugins === null
       ? undefined
       : JSON.stringify(
           Object.keys(definitions)

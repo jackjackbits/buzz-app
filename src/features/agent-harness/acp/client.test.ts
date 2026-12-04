@@ -2000,7 +2000,11 @@ describe("resuming a saved session", () => {
                     { configKey: "other", enabled: true, extension: {} },
                     { configKey: "extensionmanager", enabled: true },
                     { configKey: "tom", enabled: true, extension: tom },
-                    { configKey: "local", enabled: true, extension: {} },
+                    {
+                      configKey: "mycustom-srv_1",
+                      enabled: true,
+                      extension: {},
+                    },
                     { configKey: "off", enabled: false },
                   ],
                 },
@@ -2010,7 +2014,8 @@ describe("resuming a saved session", () => {
                   result: {
                     value: {
                       kept: { cmd: "kept", envs: {} },
-                      local: { cmd: "local", envs: { MODE: "x" } },
+                      // Keyed as written, which goose normalizes.
+                      "My Custom-Srv.1": { cmd: "local", envs: { MODE: "x" } },
                     },
                   },
                 }
@@ -2093,14 +2098,14 @@ describe("resuming a saved session", () => {
         systemPrompt: "",
         mcp: {
           servers: [{ name: "docs", type: "http", url: "https://docs.test" }],
-          enabledInherited: ["local", "kept"],
+          enabledInherited: ["mycustom-srv_1", "kept"],
         },
       });
       const [opened] = harness.sent("session/new");
       expect(opened?.params?._meta).not.toHaveProperty("enabledExtensions");
       const gone = removed(harness);
       expect(gone).toContain("other");
-      expect(gone).not.toContain("local");
+      expect(gone).not.toContain("mycustom-srv_1");
       expect(gone).not.toContain("kept");
     });
 

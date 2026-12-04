@@ -6442,7 +6442,7 @@ it.each([
         server("docs", "00000000000000a1", true),
         server("idle", "00000000000000b2", false),
       ],
-      disabledInherited: [],
+      enabledInherited: [],
     },
     ...extra,
   };

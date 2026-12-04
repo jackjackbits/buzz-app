@@ -280,7 +280,7 @@ describe("start resolution", () => {
   });
 
   it("starts MCP servers only from a revision the owner published", () => {
-    const mcpServers = { servers: [], disabledInherited: ["github"] };
+    const mcpServers = { servers: [], enabledInherited: ["github"] };
     const body = { agentType: "claude-code", settings: {}, mcpServers };
     const started = (signer: Uint8Array) => {
       const { store } = seeded();

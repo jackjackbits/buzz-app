@@ -1375,7 +1375,7 @@ export type AgentType<Config = unknown> = {
    * device's config. Without it, the type's settings never sync. */
   /** Runs the owner's list of MCP servers for each agent, by these
    * transports; `inherited` names the servers its own config has, which
-   * the owner can turn off but not edit. Without it, the type has none. */
+   * the owner can turn on but not edit. Without it, the type has none. */
   mcpServers?: Readonly<{
     transports: readonly McpTransport[];
     /** The harness's name, as its config changes are described. */
@@ -1384,11 +1384,14 @@ export type AgentType<Config = unknown> = {
      * is needed for them. */
     note?: string;
     /** `changed` when one of the agent's running processes started with
-     * other servers of the harness's own than its config has now. */
-    inherited?(
-      agent: Agent,
-    ): Promise<
-      Readonly<{ servers: readonly McpInherited[]; changed?: boolean }>
+     * other servers of the harness's own than its config has now; `taken`,
+     * more names its config holds that the agent's servers can't use. */
+    inherited?(agent: Agent): Promise<
+      Readonly<{
+        servers: readonly McpInherited[];
+        changed?: boolean;
+        taken?: readonly string[];
+      }>
     >;
     /** Names the harness keeps for its own built-in tools. */
     reserved?: readonly string[];

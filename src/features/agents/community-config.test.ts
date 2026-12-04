@@ -71,7 +71,7 @@ async function mcpHead(
   room: string,
   prev: RelayEvent,
   signer: Uint8Array,
-  mcpServers: unknown = { servers: [], disabledInherited: ["github"] },
+  mcpServers: unknown = { servers: [], enabledInherited: ["github"] },
 ) {
   const d = await artifactD("buzz.agent.settings", room);
   return sign(
@@ -805,7 +805,7 @@ describe("saving and History", () => {
     const d = await artifactD("buzz.agent.settings", channel);
     const opened = f.heads.get(d);
     if (!opened) throw new Error("No settings head");
-    const empty = { servers: [], disabledInherited: [] };
+    const empty = { servers: [], enabledInherited: [] };
     const other = await mcpHead(channel, opened, generateSecretKey(), empty);
     f.heads.set(d, other);
     await f.configs.save(typed, typed.config, { settings: opened.id });
@@ -833,7 +833,7 @@ describe("saving and History", () => {
     } as const;
     const reset = {
       ...typed.config,
-      mcpServers: { servers: [], disabledInherited: [] },
+      mcpServers: { servers: [], enabledInherited: [] },
     };
     const owner = getPublicKey(key);
     const opened = await created("text");

@@ -224,7 +224,7 @@ describe("diff", () => {
       JSON.stringify({
         version: 1,
         settings: {},
-        mcpServers: { servers, disabledInherited: [] },
+        mcpServers: { servers, enabledInherited: [] },
       });
     const docs = {
       name: "docs",
@@ -265,12 +265,12 @@ describe("diff", () => {
     ]);
   });
 
-  it("shows argument boundaries, value names, new values and harness servers turned off", () => {
-    const withMcp = (server: object, disabledInherited: string[] = []) =>
+  it("shows argument boundaries, value names, new values and harness servers turned on", () => {
+    const withMcp = (server: object, enabledInherited: string[] = []) =>
       JSON.stringify({
         version: 1,
         settings: {},
-        mcpServers: { servers: [server], disabledInherited },
+        mcpServers: { servers: [server], enabledInherited },
       });
     const tool = {
       name: "tool",
@@ -294,7 +294,7 @@ describe("diff", () => {
     ).toEqual(["MCP server tool"]);
     expect(settingsDiff(withMcp(tool), withMcp(tool, ["github"]))).toEqual([
       {
-        field: "Harness MCP servers turned off",
+        field: "Harness MCP servers turned on",
         before: undefined,
         after: "github",
       },
@@ -474,7 +474,7 @@ describe("revert", () => {
       ...expected,
       type: "buzz.agent.settings" as const,
     };
-    const mcpServers = { servers: [], disabledInherited: ["github"] };
+    const mcpServers = { servers: [], enabledInherited: ["github"] };
     const target = (pubkey: string) => ({
       ...rev("r0", undefined, {
         type: "buzz.agent.settings",

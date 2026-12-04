@@ -170,6 +170,13 @@ export const apply: PluginModule["apply"] = (ctx) => {
       ...(host.resolveDirectory
         ? { resolveDirectory: host.resolveDirectory.bind(host) }
         : {}),
+      ...(host.privateFolder && host.writeFile && host.removeFile
+        ? {
+            privateFolder: host.privateFolder.bind(host),
+            writeFile: host.writeFile.bind(host),
+            removeFile: host.removeFile.bind(host),
+          }
+        : {}),
     },
     (key) =>
       agents.conversationReads?.(key) ??

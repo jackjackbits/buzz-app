@@ -10,6 +10,7 @@
   "host": {
     "networkOrigins": ["https://downloads.claude.ai"],
     "files": true,
+    "fileWrites": true,
     "processes": [
       {
         "id": "read-protected",

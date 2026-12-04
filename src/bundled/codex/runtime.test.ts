@@ -1150,12 +1150,12 @@ it("hands over promptly and runs conversations independently on one server", asy
     },
   });
   expect((started.config as Record<string, unknown>).mcp_servers).toEqual({
-    // An ordinary agent runs the owner's own servers as configured.
-    "company.tools": { enabled: true, command: "secret-tool" },
+    // The owner's own servers stay off until turned on for the agent.
+    "company.tools": { enabled: false, command: "secret-tool" },
   });
   expect(started.config).toMatchObject({
     web_search: "disabled",
-    mcp_servers: { "company.tools": { enabled: true } },
+    mcp_servers: { "company.tools": { enabled: false } },
     "features.apps": false,
     "features.plugins": false,
   });
@@ -1199,10 +1199,10 @@ it("leaves Codex's Apps and plugins to its configuration only for an agent that 
   const { config } = started;
   expect(config).not.toHaveProperty("features.apps");
   expect(config).not.toHaveProperty("features.plugins");
-  // Web search stays off; the owner's own servers run.
+  // Web search stays off, and so do the owner's own servers.
   expect(config).toMatchObject({
     web_search: "disabled",
-    mcp_servers: { "company.tools": { enabled: true } },
+    mcp_servers: { "company.tools": { enabled: false } },
   });
   f.complete(0, "DONE");
   await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
@@ -2306,7 +2306,7 @@ it("gives a protected agent none of the user's servers and none of its own, on s
         headers: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const turn = (text: string) => ({
     ...f.delivery(text),
@@ -3400,14 +3400,14 @@ it("starts and resumes a thread with the owner's MCP servers through the saved s
         env: [],
       },
     ],
-    disabledInherited: ["company.tools"],
+    enabledInherited: ["company.tools"],
   };
   const turn = (text: string) => {
     const d = f.delivery(text);
     return { ...d, config: { ...(d.config as object), mcpServers } };
   };
   const expected = {
-    "company.tools": { command: "secret-tool", enabled: false },
+    "company.tools": { command: "secret-tool", enabled: true },
     docs: { url: "https://docs.test/mcp", http_headers: { TOKEN: "t0ken" } },
   };
   await f.runtime.run(turn("@Codex first"));
@@ -3431,7 +3431,7 @@ it("starts and resumes a thread with the owner's MCP servers through the saved s
     "additionalContext.buzz\\.mcp",
   );
 });
-it("starts an agent server named like a Codex config server that's turned off", async () => {
+it("leaves a Codex config server's name to it even when it's turned off", async () => {
   const f = fixture();
   ownServers["off-tools"] = { command: "off-tool", enabled: false, url: null };
   const mcpServers = {
@@ -3446,7 +3446,7 @@ it("starts an agent server named like a Codex config server that's turned off", 
         env: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const d = f.delivery("@Codex first");
   await f.runtime.run({
@@ -3457,10 +3457,8 @@ it("starts an agent server named like a Codex config server that's turned off", 
   const start = f.sent.find((wire) => wire.method === "thread/start")
     ?.params as { config: { mcp_servers: Record<string, unknown> } };
   expect(start.config.mcp_servers["off-tools"]).toEqual({
-    command: "agent-tool",
-    args: [],
-    env: {},
-    enabled: true,
+    command: "off-tool",
+    enabled: false,
   });
 });
 it("tells the agent and its owner which of its servers failed to start", async () => {
@@ -3481,7 +3479,7 @@ it("tells the agent and its owner which of its servers failed to start", async (
         headers: ["TOKEN"],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const d = f.delivery("@Codex first");
   await f.runtime.run({
@@ -15400,13 +15398,14 @@ it("lists an execution agent's conversations from one storage scan until agent s
   expect(scans).toBe(4);
 });
 
-it("lists the owner's servers for Settings as a launch reads them, less the ones turned off", async () => {
+it("lists the owner's servers for Settings as a launch reads them, keeping the names of the ones turned off", async () => {
   const f = fixture();
-  ownServers["off.tools"] = { command: "off-tool", enabled: false, url: null };
-  const servers = await f.runtime.inheritedMcp({
+  ownServers["off-tools"] = { command: "off-tool", enabled: false, url: null };
+  const { servers, taken } = await f.runtime.inheritedMcp({
     config: { workspace: "/work/space" },
   });
   expect(servers.map((server) => server.name)).toEqual(["company.tools"]);
+  expect(taken).toEqual(["company.tools", "off-tools"]);
   expect(f.sent.find((wire) => wire.method === "config/read")?.params).toEqual({
     cwd: "/work/space",
   });

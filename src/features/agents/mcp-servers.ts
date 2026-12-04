@@ -18,14 +18,15 @@ export type McpTransport = McpServer["transport"];
 
 export type McpList = Readonly<{
   servers: readonly McpServer[];
-  /** Names of servers from the harness's own config the owner turned off. */
-  disabledInherited: readonly string[];
+  /** Names of servers from the harness's own config the owner turned on;
+   * the rest stay off. */
+  enabledInherited: readonly string[];
 }>;
 
 /** A server from the harness's own config, where it says it came from. */
 export type McpInherited = Readonly<{ name: string; source: string }>;
 
-export const EMPTY_LIST: McpList = { servers: [], disabledInherited: [] };
+export const EMPTY_LIST: McpList = { servers: [], enabledInherited: [] };
 
 /** A server name: what a harness can take as a key and a tool prefix. */
 export const NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -72,14 +73,14 @@ export function isServer(v: unknown): v is McpServer {
 /** The list `value` holds, or undefined when it isn't one. */
 export function listOf(value: unknown): McpList | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { servers, disabledInherited } = value as Record<string, unknown>;
+  const { servers, enabledInherited } = value as Record<string, unknown>;
   if (!Array.isArray(servers) || !servers.every(isServer)) return undefined;
-  if (!isStrings(disabledInherited)) return undefined;
+  if (!isStrings(enabledInherited)) return undefined;
   if (new Set(servers.map((s) => s.name)).size !== servers.length)
     return undefined;
   if (new Set(servers.map((s) => s.slot)).size !== servers.length)
     return undefined;
-  return { servers, disabledInherited };
+  return { servers, enabledInherited };
 }
 
 /** Why an agent's settings carry servers it won't start: someone other than
@@ -115,7 +116,7 @@ export const mcpPaused = (config: unknown) => !mcpStatus(config).ok;
 export function mcpFingerprint(config: unknown): string | null {
   const check = mcpStatus(config);
   if (!check.ok) return "paused";
-  return check.list.servers.length || check.list.disabledInherited.length
+  return check.list.servers.length || check.list.enabledInherited.length
     ? JSON.stringify(check.list)
     : null;
 }
@@ -258,7 +259,7 @@ export function saveMcp(
 
 /** What a harness launches with: the enabled servers it may start, minus
  * any whose name the harness's own config already has (that one wins), and
- * the inherited names to turn off. */
+ * the inherited names to turn on. */
 export function launchList(
   list: McpList,
   inherited: readonly string[] = [],
@@ -266,13 +267,13 @@ export function launchList(
   const taken = new Set(inherited);
   return {
     servers: list.servers.filter((s) => s.enabled && !taken.has(s.name)),
-    disabledInherited: list.disabledInherited.filter((n) => taken.has(n)),
+    enabledInherited: list.enabledInherited.filter((n) => taken.has(n)),
   };
 }
 
 /** The list an agent starts with from its config's `mcpServers`, as
  * `launchList` gives it; without `inherited`, its enabled servers and every
- * off name, for a harness that matches them against its own config at
+ * name turned on, for a harness that matches them against its own config at
  * launch. A list the owner didn't publish starts none: the Settings tab
  * says why. */
 export function startList(
@@ -284,7 +285,7 @@ export function startList(
   if (inherited) return launchList(check.list, inherited);
   return {
     servers: check.list.servers.filter((s) => s.enabled),
-    disabledInherited: check.list.disabledInherited,
+    enabledInherited: check.list.enabledInherited,
   };
 }
 

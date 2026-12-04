@@ -34,7 +34,7 @@ const server = (slot: string) => ({
 });
 const list = (slot: string): McpList => ({
   servers: [server(slot)],
-  disabledInherited: [],
+  enabledInherited: [],
 });
 const current = (l: McpList): McpStatus => ({ ok: true, list: l });
 const OLD = "0".repeat(16);

@@ -24,6 +24,8 @@ import {
 } from "../../features/agents/recommended";
 import { activeRoute, routeLabel } from "../../features/agents/model-routes";
 import { GOOSE_RESERVED, REQUEST_TIMEOUT_MS } from "./goose";
+import { printOn } from "./mcp-print";
+import { startList } from "../../features/agents/mcp-servers";
 import { gooseRun } from "./run";
 import { readModelSettings } from "../../features/agents/model-settings";
 import { explainTurn, GooseSetup, REVIEW_REFUSED } from "./setup";
@@ -300,14 +302,19 @@ export const apply: PluginModule["apply"] = (ctx) => {
       label: "goose",
       inherited: async (agent) => {
         if (agent.protection) return { servers: [] };
-        const [{ servers, print }, started] = await Promise.all([
+        const [{ servers, definitions }, started] = await Promise.all([
           setup.inheritedMcp(),
           Promise.all(runtime.nativeMcp(agent.key)),
         ]);
-        // A process whose start couldn't be listed counts as unchanged.
+        // Only the extensions the agent turned on count; a process whose
+        // start couldn't be listed counts as unchanged.
+        const on = startList(agent.config).enabledInherited;
+        const now = printOn(definitions, on);
         return {
           servers,
-          changed: started.some((then) => then !== undefined && then !== print),
+          changed: started.some(
+            (then) => then !== undefined && printOn(then, on) !== now,
+          ),
         };
       },
     },

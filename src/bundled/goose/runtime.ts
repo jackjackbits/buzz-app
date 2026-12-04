@@ -1635,6 +1635,7 @@ export class GooseRuntime {
         pubkeyOf(agent),
         mcpId(entry),
         strictMcp(entry),
+        startList(entry.config).enabledInherited,
       ));
     const { activity } = turn;
     const done = forwardedTurn(
@@ -2147,6 +2148,7 @@ export class GooseRuntime {
             pubkeyOf(agent),
             mcpId(entry),
             strictMcp(entry),
+            startList(entry.config).enabledInherited,
           ).then(
             (print) => savePrint(this.storage, session, print),
             () => undefined,
@@ -2242,9 +2244,9 @@ export class GooseRuntime {
   private async mcp(entry: Entry): Promise<AcpMcp> {
     const handle = entry.handle;
     if (strictMcp(entry) || !handle)
-      return { servers: [], disabledInherited: [], strict: true };
+      return { servers: [], enabledInherited: [], strict: true };
     // goose's own extensions are known only once it runs: the session
-    // matches these off names against them and removes those.
+    // matches the names turned on against them.
     const list = startList(entry.config);
     const values = list.servers.length ? await mcpValues(handle.pubkey) : {};
     return {

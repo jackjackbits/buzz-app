@@ -6,6 +6,9 @@ import {
   claudeUserConfig,
 } from "./inherited";
 
+// A variable reference as Claude's config writes it, which it expands.
+const REF = `$${"{TOKEN}"}`;
+
 const files: Record<string, unknown> = {
   "~/.claude.json": {
     mcpServers: { github: {}, shared: {} },
@@ -40,6 +43,29 @@ describe("claudeInherited", () => {
     ]);
     expect(await claudeInherited(readFile, "/none", resolve)).toHaveLength(2);
     expect(await claudeInherited(undefined, "~/work", resolve)).toEqual([]);
+  });
+
+  it("leaves out a server Claude's config turns off, and gives the rest's definitions as written", async () => {
+    const off: Record<string, unknown> = {
+      "~/.claude.json": {
+        mcpServers: {
+          github: { command: "gh", env: { TOKEN: REF } },
+          old: { command: "old", disabled: true },
+        },
+        projects: { "/home/me/work": { disabledMcpServers: ["db"] } },
+      },
+      "~/work/.mcp.json": { mcpServers: { db: { url: "http://db" } } },
+    };
+    const read = async (path: string, options?: { cwd?: string }) => {
+      const key = options?.cwd ? `${options.cwd}/${path}` : path;
+      if (!(key in off)) throw new Error("No such file");
+      return new TextEncoder().encode(JSON.stringify(off[key]));
+    };
+    const snapshot = await claudeSnapshot(read, "~/work", resolve);
+    expect(snapshot.servers.map((i) => i.name)).toEqual(["github"]);
+    expect(snapshot.definitions).toEqual({
+      github: { command: "gh", env: { TOKEN: REF } },
+    });
   });
 
   it("skips the local scope when the folder can't be resolved", async () => {

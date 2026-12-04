@@ -300,13 +300,15 @@ if that desktop app is up and running.
   Protected agents and security reviews run no MCP servers but Buzz's own.
 - The servers in a harness's own config, such as `~/.codex/config.toml`,
   Claude Code's `~/.claude.json` (its own servers and those it keeps for a
-  folder) and a project's `.mcp.json`, or goose's extensions, run for its
-  agents too and are listed with a switch. Turning one off keeps the agent
-  from using it: Claude Code denies its tools, Codex doesn't load it, and
-  goose starts it with the session and then removes it. On goose, the agent
-  can turn it back on with goose's Extension Manager. If a server you add has
-  the same name as one in the harness's config, the harness's wins and Buzz
-  asks you to rename yours.
+  folder) and a project's `.mcp.json`, or goose's extensions, are listed with
+  a switch. They're off for an agent until you switch them on. Claude Code
+  starts only the ones you switched on, copied from its config into a file
+  only you can read, so its plugin and managed MCP servers don't load. goose
+  always runs its developer tools and never offers its Extension Manager. A
+  goose agent whose own command server has environment variables starts
+  goose's extensions with the session and then removes the ones that are off.
+  If a server you add has the same name as one in the harness's config, even
+  one the config turns off, Buzz asks you to rename yours.
 - Claude Code and goose read their own config when a process starts. If you
   change it while an agent is running, the MCP servers section says so when
   you open it and offers **Restart agent**. Codex picks up changes to its own
@@ -318,7 +320,7 @@ if that desktop app is up and running.
 - Editing a server keeps its switch as it was. A blank value keeps the saved
   one. If a list can't be used, **Reset MCP servers** clears it.
 - A goose agent starts a new session when its MCP servers, their values or
-  goose's own extensions change, since goose keeps a session's servers as it
+  the goose extensions switched on for it change, since goose keeps a session's servers as it
   started them. A change to only a goose extension's working folder doesn't
   start a new session.
 - Each harness reads its own variable names: Codex uses its own sign-in, not
@@ -579,8 +581,8 @@ and a member of the huddle.
 ### Buzz is using a lot of memory
 
 Each Claude agent runs a separate process for each active conversation, and
-each process starts its own copies of the MCP servers in your Claude Code
-setup. A conversation's process stops after 15 minutes idle. To lower the
+each process starts its own copies of the MCP servers you switched on for
+the agent. A conversation's process stops after 15 minutes idle. To lower the
 cost, remove MCP servers your agents don't need.
 
 ### An agent can't find a command

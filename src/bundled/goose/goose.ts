@@ -98,22 +98,54 @@ export const GOOSE_RESERVED = [
   "tom",
 ] as const;
 
-/** The extensions in goose's own config, which `enabled` says it loads. */
+/** goose's own extensions an agent never gets turned on: `developer`
+ * always runs, and `extensionmanager` could start any extension of goose's
+ * config, whatever the agent's list says. */
+export const NOT_OFFERED: ReadonlySet<string> = new Set([
+  "developer",
+  "extensionmanager",
+]);
+
+/** The extensions in goose's own config, which `enabled` says it loads,
+ * with each one's definition as `session/new` takes it. */
 export async function configExtensions(
   goose: Pick<AcpProcess, "request">,
   untimed?: boolean,
-): Promise<readonly Readonly<{ configKey: string; enabled: boolean }>[]> {
+): Promise<
+  readonly Readonly<{
+    configKey: string;
+    enabled: boolean;
+    extension: unknown;
+  }>[]
+> {
   const { extensions } = (await goose.request(
     "_goose/unstable/config/extensions/list",
     {},
     untimed ? undefined : REQUEST_TIMEOUT_MS,
-  )) as { extensions?: { configKey?: unknown; enabled?: unknown }[] };
+  )) as {
+    extensions?: {
+      configKey?: unknown;
+      enabled?: unknown;
+      extension?: unknown;
+    }[];
+  };
   return (extensions ?? []).flatMap((e) =>
     typeof e.configKey === "string"
-      ? [{ configKey: e.configKey, enabled: e.enabled === true }]
+      ? [
+          {
+            configKey: e.configKey,
+            enabled: e.enabled === true,
+            extension: e.extension,
+          },
+        ]
       : [],
   );
 }
+
+/** Whether `enabledExtensions` can carry the agent's servers: v1.61.0
+ * refuses a stdio one's env there, and ignores `mcpServers` beside it. */
+const selects = (servers: readonly Readonly<Record<string, unknown>>[]) =>
+  !servers.some((s) => Array.isArray(s.env) && s.env.length);
 
 export const GOOSE: AcpHooks = {
   label: "goose",
@@ -150,7 +182,10 @@ export const GOOSE: AcpHooks = {
         },
         () => true,
       ),
-  newSessionMeta: (buzz, { title, provider, platform, tags, strict }) => ({
+  newSessionMeta: (
+    buzz,
+    { title, provider, platform, tags, strict, servers = [], inherited = [] },
+  ) => ({
     // A strict session's whole tool set: goose's developer tools and the
     // Buzz tools, so extensions in the owner's goose config and plugins never
     // load into it. The pinned Goose persists this list, including the Buzz
@@ -158,15 +193,28 @@ export const GOOSE: AcpHooks = {
     // until upstream supports client MCP servers alongside this allowlist.
     // The non-persistence acceptance test remains a known failure.
     // Mesh sessions pass a narrower `platform` set (see mesh-compute).
-    // Any other session loads goose's own extensions, as goose itself does,
-    // with the agent's servers and the Buzz tools beside them.
     ...(strict || platform
       ? {
           enabledExtensions: buzz
             ? [...(platform ?? [DEVELOPER]), { type: "mcp", server: buzz }]
             : [],
         }
-      : {}),
+      : // Any other session's too, with the extensions of goose's config
+        // the owner turned on and the agent's servers. One whose stdio
+        // server has env opens with goose's own instead, and
+        // `disableInherited` removes those not turned on.
+        selects(servers)
+        ? {
+            enabledExtensions: [
+              DEVELOPER,
+              ...inherited
+                .filter((e) => !NOT_OFFERED.has(e.name))
+                .map((e) => e.extension),
+              ...servers.map((server) => ({ type: "mcp", server })),
+              ...(buzz ? [{ type: "mcp", server: buzz }] : []),
+            ],
+          }
+        : {}),
     ...(title ? { sessionTitle: title } : {}),
     // On the provider's default model, whatever goose's config holds.
     ...(provider ? { provider } : {}),
@@ -174,15 +222,26 @@ export const GOOSE: AcpHooks = {
     ...(tags ? { tags } : {}),
   }),
   inheritedServers: async (goose, untimed) => [
-    ...GOOSE_RESERVED,
+    ...GOOSE_RESERVED.map((name) => ({ name })),
     // Only those `session/new` loads: one `enabled: false` leaves its name
     // to the agent's servers.
     ...(await configExtensions(goose, untimed))
       .filter((e) => e.enabled)
-      .map((e) => e.configKey),
+      .map((e) => ({ name: e.configKey, extension: e.extension })),
   ],
-  disableInherited: async (goose, sessionId, names, untimed) => {
-    for (const extensionKey of names)
+  disableInherited: async (
+    goose,
+    sessionId,
+    { inherited, on, servers },
+    untimed,
+  ) => {
+    // A session `enabledExtensions` opened has only what it lists.
+    if (selects(servers)) return;
+    const kept = new Set([
+      "developer",
+      ...on.filter((n) => !NOT_OFFERED.has(n)),
+    ]);
+    for (const extensionKey of inherited.filter((n) => !kept.has(n)))
       await goose
         .request(
           "_goose/unstable/session/extensions/remove",

@@ -16,6 +16,9 @@ import {
   sessionState,
 } from "./claude-testing";
 
+// A variable reference as Claude's config writes it, which it expands.
+const REF = `$${"{TOKEN}"}`;
+
 const launch = {
   cwd: "~/.buzz",
   systemPrompt: "<base>be useful</base>",
@@ -41,6 +44,7 @@ it("starts Claude as the SDK does and initializes it with the system prompt", as
     "off",
     "--thinking-display",
     "summarized",
+    "--strict-mcp-config",
     "--permission-mode",
     "bypassPermissions",
     "--model",
@@ -1124,7 +1128,7 @@ it("tells a new turn which of the agent's servers failed to start, waiting while
         headers: ["Authorization"],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const claude = await ClaudeProcess.start(spawn, {
     ...launch,
@@ -1161,7 +1165,7 @@ it("asks again when its init says a server did not connect", async () => {
         headers: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   await ClaudeProcess.start(spawn, { ...launch, tools: vi.fn(), mcp, agent });
   const fake = processes[0];
@@ -1193,7 +1197,7 @@ it("asks for the values of only the servers in its config that have some", async
       server("docs", "00000000000000a1", ["TOKEN"]),
       server("open", "00000000000000b2", []),
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const tools = vi.fn();
   await ClaudeProcess.start(spawn, { ...launch, tools, mcp });
@@ -1203,18 +1207,45 @@ it("asks for the values of only the servers in its config that have some", async
   expect(processes[1]?.options).not.toHaveProperty("mcpSlots");
 });
 
-it("starts none of Claude's own MCP servers while the agent's list is paused", async () => {
+it("starts none of Claude's own MCP servers but those the agent turned on, from a file only the user reads", async () => {
   const { spawn, processes } = fakeSpawn();
-  const started = (strictMcp: boolean) =>
+  const written: Record<string, unknown>[] = [];
+  const removed: string[] = [];
+  const github = {
+    command: "gh-mcp",
+    env: { GITHUB_TOKEN: REF, PLAIN: "s3cret" },
+  };
+  const started = (enabledInherited: string[]) =>
     ClaudeProcess.start(spawn, {
       ...launch,
-      mcp: { servers: [], disabledInherited: [] },
-      strictMcp,
+      tools: vi.fn(),
+      mcp: { servers: [], enabledInherited },
+      nativeMcp: async () => ({
+        servers: [],
+        definitions: { github, other: { command: "other" } },
+        print: "",
+      }),
+      mcpFile: async (config) => {
+        written.push(config);
+        return {
+          path: "/private/mcp.json",
+          remove: async () => void removed.push("/private/mcp.json"),
+        };
+      },
     });
-  await started(true);
-  await started(false);
-  expect(processes[0]?.options.args).toContain("--strict-mcp-config");
-  expect(processes[1]?.options.args).not.toContain("--strict-mcp-config");
+  await started([]);
+  await started(["github"]);
+  const [none, one] = processes.map((p) => p.options.args ?? []);
+  expect(none).toContain("--strict-mcp-config");
+  expect(none).not.toContain("/private/mcp.json");
+  expect(one).toContain("--strict-mcp-config");
+  expect(one?.[one.indexOf("/private/mcp.json") - 1]).toBe("--mcp-config");
+  // Copied as the config has it; no value reaches the command line.
+  expect(written).toEqual([{ mcpServers: { github } }]);
+  expect(one?.join(" ")).not.toContain("s3cret");
+  expect(one).not.toContain("--disallowedTools");
+  processes[1]?.exit(0);
+  await vi.waitFor(() => expect(removed).toEqual(["/private/mcp.json"]));
 });
 
 it("serves the Buzz tools over the pipe and ends a turn on a final send or subthread reply", async () => {

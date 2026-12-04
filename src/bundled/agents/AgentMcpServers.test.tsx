@@ -140,7 +140,7 @@ it("pauses a list someone else wrote, offering Reset but no approve", async () =
   await waitFor(() =>
     expect(setMcp).toHaveBeenCalledWith(agent.key, {
       servers: [],
-      disabledInherited: [],
+      enabledInherited: [],
     }),
   );
 });
@@ -183,7 +183,7 @@ it("splits a whole command line and closes the form when reading values after th
           args: ["run", "/My Tools/.venv/bin/jambot"],
         }),
       ],
-      disabledInherited: [],
+      enabledInherited: [],
     }),
   );
   await waitFor(() =>
@@ -203,7 +203,7 @@ it("says why one of the agent's servers failed to start", async () => {
         headers: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   render(
     <AgentMcpServers
@@ -219,4 +219,56 @@ it("says why one of the agent's servers failed to start", async () => {
     reportMcpFailures(agent.pubkey, list, { docs: "ECONNREFUSED" });
   });
   expect(screen.getByText("Failed to start: ECONNREFUSED")).toBeInTheDocument();
+});
+
+it("leaves a harness's own server off until it's turned on", async () => {
+  const user = userEvent.setup();
+  const setMcp = vi.fn(async () => {});
+  render(
+    <AgentMcpServers
+      agents={{ setMcp, currentMcp: () => undefined }}
+      agent={agent}
+      capability={{
+        transports: ["stdio", "http"],
+        label: "Claude Code",
+        inherited: async () => ({ servers }),
+      }}
+      restartAgent={async () => {}}
+    />,
+  );
+  const use = await screen.findByRole("switch", { name: "Use github" });
+  expect(use).not.toBeChecked();
+  await user.click(use);
+  await waitFor(() =>
+    expect(setMcp).toHaveBeenCalledWith(agent.key, {
+      servers: [],
+      enabledInherited: ["github"],
+    }),
+  );
+});
+
+it("keeps the name of a harness server that's turned off in its config, without a switch for it", async () => {
+  const user = userEvent.setup();
+  const setMcp = vi.fn(async () => {});
+  render(
+    <AgentMcpServers
+      agents={{ setMcp, currentMcp: () => undefined }}
+      agent={agent}
+      capability={{
+        transports: ["stdio", "http"],
+        label: "Codex",
+        inherited: async () => ({ servers: [], taken: ["off-tools"] }),
+      }}
+      restartAgent={async () => {}}
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Add server" }));
+  expect(screen.queryByRole("switch", { name: "Use off-tools" })).toBeNull();
+  await user.type(screen.getByLabelText("Server name"), "off-tools");
+  await user.type(screen.getByLabelText("Command"), "agent-tool");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByText("A server already has this name. Choose another."),
+  ).toBeInTheDocument();
+  expect(setMcp).not.toHaveBeenCalled();
 });

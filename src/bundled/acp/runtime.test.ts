@@ -1109,7 +1109,7 @@ describe("AcpRuntime", () => {
     const listed = async (extra: Record<string, unknown> = {}) =>
       ({
         ...(await confirmed()),
-        mcpServers: { servers: [docs], disabledInherited: [] },
+        mcpServers: { servers: [docs], enabledInherited: [] },
         ...extra,
       }) as unknown as Config;
     const names = (params: unknown) =>
@@ -1237,7 +1237,7 @@ describe("AcpRuntime", () => {
       await deliver(root, config).run;
       await vi.waitFor(() => expect(fake.harnesses[0]?.turns).toHaveLength(1));
       const changed = await listed({
-        mcpServers: { servers: [], disabledInherited: [] },
+        mcpServers: { servers: [], enabledInherited: [] },
       });
       sync(changed);
       const reply = message("2", "@Opal again");

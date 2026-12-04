@@ -120,7 +120,7 @@ export function fields(
 
 const emptyList = (value: unknown) => {
   const list = listOf(value);
-  return !!list && !list.servers.length && !list.disabledInherited.length;
+  return !!list && !list.servers.length && !list.enabledInherited.length;
 };
 
 /** Whether saving `config` would change the side's head. An MCP list saved

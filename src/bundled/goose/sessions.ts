@@ -156,7 +156,7 @@ export class AgentProcess {
     );
   }
   /** What each running process loaded of goose's own extensions. */
-  natives(): readonly Promise<string | undefined>[] {
+  natives(): readonly Promise<readonly unknown[] | undefined>[] {
     return [...this.starts].flatMap((start) =>
       start.native && start.process?.running ? [start.native] : [],
     );
@@ -188,7 +188,7 @@ type Start = {
   process?: GooseProcess;
   /** goose's own extensions as it loaded them when it started; never
    * replaced, however many sessions open in it. */
-  native?: Promise<string | undefined>;
+  native?: Promise<readonly unknown[] | undefined>;
 };
 
 export type SessionsOptions = Omit<AcpSessionsOptions, "label">;

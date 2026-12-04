@@ -11,6 +11,7 @@ import {
   untilMcpSettled,
 } from "../../features/agents/mcp-servers";
 import { CLAUDE_HOOK_EVENTS, type ClaudeHook } from "./hooks";
+import type { ClaudeSnapshot } from "./inherited";
 import { until } from "./native";
 import {
   type Attribution,
@@ -71,9 +72,15 @@ export type ClaudeLaunch = Readonly<{
   cwd: string;
   /** Folders besides `cwd` that the session may work in and stay in. */
   directories?: readonly string[];
-  /** Reads Claude Code's own MCP servers for a folder, as a print without
-   * secrets; undefined when they can't be read. */
-  nativeMcp?: (cwd: string) => Promise<string | undefined>;
+  /** Reads Claude Code's own MCP servers for a folder; undefined when they
+   * can't be read. */
+  nativeMcp?: (cwd: string) => Promise<ClaudeSnapshot | undefined>;
+  /** Writes an `--mcp-config` file only the user can read, giving its path
+   * and a way to remove it: for definitions that may hold secrets, which
+   * the command line would show. */
+  mcpFile?: (
+    config: Readonly<Record<string, unknown>>,
+  ) => Promise<Readonly<{ path: string; remove(): Promise<void> }>>;
   /** Read-only catalog probe, without workspace customizations or tools. */
   discovery?: boolean;
   /** Runs the protected release, as the host verified it, without protection
@@ -111,11 +118,8 @@ export type ClaudeLaunch = Readonly<{
   /** The computer as `uname -sm` names it, for the protected release. */
   platform?: () => Promise<string>;
   /** The agent's own MCP servers, and the names of servers from Claude's own
-   * config whose tools it is denied. A security review takes neither. */
+   * config it turns on. A security review takes neither. */
   mcp?: McpList;
-  /** Starts none of the servers from Claude's own config: the agent's list
-   * is paused. */
-  strictMcp?: boolean;
 }>;
 
 /** Answers the in-process server's JSON-RPC for the conversation a process
@@ -369,161 +373,175 @@ export class ClaudeProcess {
       security || launch.discovery || launch.pinned
         ? undefined
         : launch.nativeMcp?.(launch.cwd).catch(() => undefined);
-    const process = await spawn(pinned ?? "claude", {
-      args: [
-        "--output-format",
-        "stream-json",
-        "--input-format",
-        "stream-json",
-        "--verbose",
-        "--replay-user-messages",
-        // A resumed session takes the system prompt it is launched with, not
-        // the one its session file saved when it began.
-        "--system-prompt-snapshot",
-        "off",
-        // Recent models return empty thinking unless asked for summaries.
-        "--thinking-display",
-        "summarized",
-        // Settings files can set env, hooks and apiKeyHelper, and a contained
-        // worker can write them: no pinned launch reads them. Claude still
-        // reads its folder's sign-in and cached managed settings: a review's
-        // own folder (`review`), and `~/.claude` for protected runs.
-        ...(pinned ? ["--setting-sources", ""] : []),
-        ...(security
-          ? [
-              "--system-prompt",
-              launch.systemPrompt ?? "",
-              "--strict-mcp-config",
-              "--disable-slash-commands",
-            ]
-          : []),
-        ...(launch.strictMcp && !security && !launch.discovery
-          ? ["--strict-mcp-config"]
-          : []),
-        ...(launch.discovery
-          ? [
-              "--safe-mode",
-              "--tools",
-              "",
-              "--strict-mcp-config",
-              "--no-session-persistence",
-            ]
-          : ["--permission-mode", "bypassPermissions"]),
-        ...(launch.directories ?? []).flatMap((folder) => [
-          "--add-dir",
-          folder,
-        ]),
-        ...(launch.model ? ["--model", launch.model] : []),
-        ...(launch.outputSchema
-          ? ["--json-schema", JSON.stringify(launch.outputSchema)]
-          : []),
-        ...(launch.effort ? ["--effort", launch.effort] : []),
-        ...(launch.resume ? ["--resume", launch.resume] : []),
-        ...(!launch.resume && launch.sessionId
-          ? ["--session-id", launch.sessionId]
-          : []),
-        ...(launch.tools
-          ? [
-              "--mcp-config",
-              JSON.stringify({
-                mcpServers: {
-                  ...(mcp && claudeServers(mcp)),
-                  // Its tools load on search, but for those it marks with
-                  // `_meta["anthropic/alwaysLoad"]`.
-                  [TOOL_SERVER]: { type: "sdk", name: TOOL_SERVER },
-                },
-              }),
-            ]
-          : []),
-        // An inherited server turned off still starts, without its tools.
-        ...(mcp?.disabledInherited.length
-          ? [
-              "--disallowedTools",
-              mcp.disabledInherited.map((n) => `mcp__${n}`).join(","),
-            ]
-          : []),
-      ],
-      cwd: launch.cwd,
-      ...(mcpSlots.length && { mcpSlots }),
-      // A spare is started before the agent it serves is known.
-      agentCredential: !launch.discovery,
-      env: {
-        ...ENV,
-        ...(launch.discovery
+    // Every launch is strict: of Claude's own servers, only those the agent
+    // turned on start, copied as its config has them, `${VAR}`s and all.
+    const on = mcp?.enabledInherited.length
+      ? Object.fromEntries(
+          Object.entries((await native)?.definitions ?? {}).filter(([name]) =>
+            mcp.enabledInherited.includes(name),
+          ),
+        )
+      : {};
+    const file =
+      Object.keys(on).length && launch.mcpFile
+        ? await launch.mcpFile({ mcpServers: on })
+        : undefined;
+    let process: HostProcess;
+    try {
+      process = await spawn(pinned ?? "claude", {
+        args: [
+          "--output-format",
+          "stream-json",
+          "--input-format",
+          "stream-json",
+          "--verbose",
+          "--replay-user-messages",
+          // A resumed session takes the system prompt it is launched with, not
+          // the one its session file saved when it began.
+          "--system-prompt-snapshot",
+          "off",
+          // Recent models return empty thinking unless asked for summaries.
+          "--thinking-display",
+          "summarized",
+          // Settings files can set env, hooks and apiKeyHelper, and a contained
+          // worker can write them: no pinned launch reads them. Claude still
+          // reads its folder's sign-in and cached managed settings: a review's
+          // own folder (`review`), and `~/.claude` for protected runs.
+          ...(pinned ? ["--setting-sources", ""] : []),
+          ...(security
+            ? [
+                "--system-prompt",
+                launch.systemPrompt ?? "",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+              ]
+            : []),
+          ...(!security && !launch.discovery ? ["--strict-mcp-config"] : []),
+          ...(file ? ["--mcp-config", file.path] : []),
+          ...(launch.discovery
+            ? [
+                "--safe-mode",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--no-session-persistence",
+              ]
+            : ["--permission-mode", "bypassPermissions"]),
+          ...(launch.directories ?? []).flatMap((folder) => [
+            "--add-dir",
+            folder,
+          ]),
+          ...(launch.model ? ["--model", launch.model] : []),
+          ...(launch.outputSchema
+            ? ["--json-schema", JSON.stringify(launch.outputSchema)]
+            : []),
+          ...(launch.effort ? ["--effort", launch.effort] : []),
+          ...(launch.resume ? ["--resume", launch.resume] : []),
+          ...(!launch.resume && launch.sessionId
+            ? ["--session-id", launch.sessionId]
+            : []),
+          ...(launch.tools
+            ? [
+                "--mcp-config",
+                JSON.stringify({
+                  mcpServers: {
+                    ...(mcp && claudeServers(mcp)),
+                    // Its tools load on search, but for those it marks with
+                    // `_meta["anthropic/alwaysLoad"]`.
+                    [TOOL_SERVER]: { type: "sdk", name: TOOL_SERVER },
+                  },
+                }),
+              ]
+            : []),
+        ],
+        cwd: launch.cwd,
+        ...(mcpSlots.length && { mcpSlots }),
+        // A spare is started before the agent it serves is known.
+        agentCredential: !launch.discovery,
+        env: {
+          ...ENV,
+          ...(launch.discovery
+            ? {
+                CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
+                CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+                CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+                CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+              }
+            : {}),
+          ...(launch.compactAt && !security
+            ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(launch.compactAt) }
+            : {}),
+          ...(security
+            ? {
+                CLAUDE_CODE_EAGER_FLUSH: "1",
+                DISABLE_COMPACT: "1",
+                CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+                ANTHROPIC_BETAS: null,
+                CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1",
+                CLAUDE_CODE_DISABLE_REFUSAL_RETRY: "1",
+                CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
+                CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+                CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+                CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
+                CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+                CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+                CLAUDE_CODE_DISABLE_CRON: "1",
+                BASH_ENV: null,
+                ENV: null,
+                DYLD_INSERT_LIBRARIES: null,
+                DYLD_LIBRARY_PATH: null,
+                DYLD_FRAMEWORK_PATH: null,
+                LD_PRELOAD: null,
+                LD_LIBRARY_PATH: null,
+              }
+            : {}),
+          ...(launch.review
+            ? {
+                CLAUDE_CONFIG_DIR: launch.review.home,
+                // What would pick other credentials or an endpoint over them:
+                // the pinned release's variables as read from 2.1.312's
+                // strings, as hygiene for the person's own environment. Never
+                // set CLAUDE_CODE_SIMPLE, which ignores an OAuth token.
+                ANTHROPIC_AUTH_TOKEN: null,
+                ANTHROPIC_BASE_URL: null,
+                CLAUDE_CODE_API_BASE_URL: null,
+                CLAUDE_CODE_SIMPLE: null,
+                ANTHROPIC_UNIX_SOCKET: null,
+                CLAUDE_CODE_REMOTE_SESSION_ID: null,
+                CLAUDE_CODE_USE_BEDROCK: null,
+                CLAUDE_CODE_USE_VERTEX: null,
+                CLAUDE_CODE_USE_FOUNDRY: null,
+                CLAUDE_CODE_USE_GATEWAY: null,
+                CLAUDE_CODE_USE_MANTLE: null,
+                CLAUDE_CODE_USE_ANTHROPIC_AWS: null,
+                CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: null,
+                ...launch.review.env,
+              }
+            : {}),
+        },
+        // Contained, so the host runs its verified copy, never the folder's.
+        ...(pinned
           ? {
-              CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
-              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-              CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
-              CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+              protection: {
+                readOnlyPaths: [
+                  ...(security?.gate.processProtection.readOnlyPaths ?? []),
+                  PROTECTED_CLAUDE_ROOT,
+                ],
+                hiddenPaths: security?.gate.processProtection.hiddenPaths ?? [],
+              },
             }
           : {}),
-        ...(launch.compactAt && !security
-          ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(launch.compactAt) }
-          : {}),
-        ...(security
-          ? {
-              CLAUDE_CODE_EAGER_FLUSH: "1",
-              DISABLE_COMPACT: "1",
-              CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
-              ANTHROPIC_BETAS: null,
-              CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1",
-              CLAUDE_CODE_DISABLE_REFUSAL_RETRY: "1",
-              CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
-              CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
-              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-              CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
-              CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
-              CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
-              CLAUDE_CODE_DISABLE_CRON: "1",
-              BASH_ENV: null,
-              ENV: null,
-              DYLD_INSERT_LIBRARIES: null,
-              DYLD_LIBRARY_PATH: null,
-              DYLD_FRAMEWORK_PATH: null,
-              LD_PRELOAD: null,
-              LD_LIBRARY_PATH: null,
-            }
-          : {}),
-        ...(launch.review
-          ? {
-              CLAUDE_CONFIG_DIR: launch.review.home,
-              // What would pick other credentials or an endpoint over them:
-              // the pinned release's variables as read from 2.1.312's
-              // strings, as hygiene for the person's own environment. Never
-              // set CLAUDE_CODE_SIMPLE, which ignores an OAuth token.
-              ANTHROPIC_AUTH_TOKEN: null,
-              ANTHROPIC_BASE_URL: null,
-              CLAUDE_CODE_API_BASE_URL: null,
-              CLAUDE_CODE_SIMPLE: null,
-              ANTHROPIC_UNIX_SOCKET: null,
-              CLAUDE_CODE_REMOTE_SESSION_ID: null,
-              CLAUDE_CODE_USE_BEDROCK: null,
-              CLAUDE_CODE_USE_VERTEX: null,
-              CLAUDE_CODE_USE_FOUNDRY: null,
-              CLAUDE_CODE_USE_GATEWAY: null,
-              CLAUDE_CODE_USE_MANTLE: null,
-              CLAUDE_CODE_USE_ANTHROPIC_AWS: null,
-              CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: null,
-              ...launch.review.env,
-            }
-          : {}),
-      },
-      // Contained, so the host runs its verified copy, never the folder's.
-      ...(pinned
-        ? {
-            protection: {
-              readOnlyPaths: [
-                ...(security?.gate.processProtection.readOnlyPaths ?? []),
-                PROTECTED_CLAUDE_ROOT,
-              ],
-              hiddenPaths: security?.gate.processProtection.hiddenPaths ?? [],
-            },
-          }
-        : {}),
-      onStdout: (data) => (claude ? claude.read(data) : early.push(data)),
-      onStderr: (data) =>
-        claude ? claude.readError(data) : earlyErrors.push(data),
-    });
+        onStdout: (data) => (claude ? claude.read(data) : early.push(data)),
+        onStderr: (data) =>
+          claude ? claude.readError(data) : earlyErrors.push(data),
+      });
+    } catch (error) {
+      await file?.remove().catch(() => undefined);
+      throw error;
+    }
+    // Claude reads the file as it starts; it goes once the process does.
+    if (file)
+      void process.exited.then(() => file.remove().catch(() => undefined));
     claude = new ClaudeProcess(
       process,
       launch.resume ?? launch.sessionId,
@@ -534,7 +552,11 @@ export class ClaudeProcess {
     claude.protection = launch.protection;
     if (mcp?.servers.length && launch.agent)
       claude.mcp = { agent: launch.agent.pubkey, list: mcp };
-    if (native) claude.nativeMcp = { folder: launch.cwd, print: native };
+    if (native)
+      claude.nativeMcp = {
+        folder: launch.cwd,
+        print: native.then((snapshot) => snapshot?.print),
+      };
     // Checked once, only when Buzz first attributes this process.
     let inherited: Promise<boolean | undefined> | undefined;
     claude.inherited = () =>

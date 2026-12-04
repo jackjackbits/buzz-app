@@ -97,6 +97,7 @@ export function AgentMcpServers({
   const check = mcpStatus(agent.config);
   const list: McpList = check.ok ? check.list : EMPTY_LIST;
   const [inherited, setInherited] = useState<readonly McpInherited[]>([]);
+  const [configNames, setConfigNames] = useState<readonly string[]>([]);
   const failed = useSyncExternalStore(subscribeMcpFailures, () =>
     mcpFailures(agent.pubkey),
   );
@@ -115,6 +116,7 @@ export function AgentMcpServers({
     void capability.inherited?.(agent).then(
       (found) => {
         setInherited(found.servers);
+        setConfigNames(found.taken ?? []);
         setChanged(!!found.changed);
       },
       () => undefined,
@@ -157,6 +159,7 @@ export function AgentMcpServers({
     BUZZ_TOOLS,
     ...(capability.reserved ?? []),
     ...inherited.map((i) => i.name),
+    ...configNames,
     ...list.servers.map((s) => s.name),
   ]);
   const serverOf = (d: Draft, slot: string, enabled: boolean): McpServer => {
@@ -238,9 +241,9 @@ export function AgentMcpServers({
   const toggleInherited = (name: string, enabled: boolean) =>
     save({
       ...list,
-      disabledInherited: enabled
-        ? list.disabledInherited.filter((n) => n !== name)
-        : [...list.disabledInherited, name],
+      enabledInherited: enabled
+        ? [...list.enabledInherited, name]
+        : list.enabledInherited.filter((n) => n !== name),
     });
   const remove = (server: McpServer) =>
     save(
@@ -441,7 +444,9 @@ export function AgentMcpServers({
         )}
         {list.servers.map((s) => {
           if (draft?.replacing === s.name) return editor(draft);
-          const conflict = inherited.some((i) => i.name === s.name);
+          const conflict =
+            inherited.some((i) => i.name === s.name) ||
+            configNames.includes(s.name);
           const missing = unset(s);
           return (
             <div key={s.name} className={ROW}>
@@ -527,7 +532,7 @@ export function AgentMcpServers({
             <span />
             <Switch
               aria-label={`Use ${i.name}`}
-              checked={!list.disabledInherited.includes(i.name)}
+              checked={list.enabledInherited.includes(i.name)}
               disabled={locked || !!draft || !check.ok}
               onCheckedChange={(on) => void toggleInherited(i.name, on)}
             />

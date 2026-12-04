@@ -18,6 +18,7 @@ import type {
   AcpMcp,
   AcpHooks,
   Choice,
+  InheritedServer,
   McpServer,
   PlatformTools,
   ServeMcp,
@@ -384,31 +385,31 @@ export class AcpProcess {
       }
     });
     // The harness's own servers win a name: the agent's of it is skipped.
-    let inherited: Set<string>;
+    // Without a server or one turned on, none is needed.
+    let inherited: readonly InheritedServer[];
     try {
       inherited =
         launch.mcp &&
         !launch.mcp.strict &&
-        (launch.mcp.servers.length || launch.mcp.disabledInherited.length) &&
+        (launch.mcp.servers.length || launch.mcp.enabledInherited.length) &&
         hooks.inheritedServers
-          ? new Set(await hooks.inheritedServers(this, launch.untimed))
-          : new Set<string>();
+          ? await hooks.inheritedServers(this, launch.untimed)
+          : [];
     } catch (error) {
       void server?.close();
       throw error;
     }
+    const names = new Set(inherited.map((i) => i.name));
     const own =
       launch.mcp && !launch.mcp.strict
-        ? launch.mcp.servers.filter((s) => !inherited.has(s.name))
+        ? launch.mcp.servers.filter((s) => !names.has(s.name))
         : [];
     // The agent's servers it sent: a failure of any other name is the harness's.
     const sent = new Set(own.map((s) => s.name));
     const mcpServers = [...own, ...(buzz ? [buzz] : [])];
-    const off = launch.mcp?.strict
+    const on = launch.mcp?.strict
       ? []
-      : (launch.mcp?.disabledInherited ?? []).filter(
-          (name) => !hooks.inheritedServers || inherited.has(name),
-        );
+      : inherited.filter((i) => launch.mcp?.enabledInherited.includes(i.name));
     // goose says which servers failed as it opens the session.
     const failures = (opened: unknown) => {
       const results = (opened as { _meta?: { extensionResults?: unknown } })
@@ -489,7 +490,9 @@ export class AcpProcess {
                 ...(launch.platform ? { platform: launch.platform } : {}),
                 ...(launch.tags ? { tags: launch.tags } : {}),
                 // Without a list, as before lists: only the Buzz tools.
-                ...(!launch.mcp || launch.mcp.strict ? { strict: true } : {}),
+                ...(!launch.mcp || launch.mcp.strict
+                  ? { strict: true }
+                  : { servers: own, inherited: on }),
               }),
             }),
           },
@@ -536,8 +539,17 @@ export class AcpProcess {
           launch.untimed,
         );
       // A loaded session kept the ones it turned off when it was new.
-      if (load === undefined && off.length && hooks.disableInherited)
-        await hooks.disableInherited(this, sessionId, off, launch.untimed);
+      if (load === undefined && launch.mcp && !launch.mcp.strict)
+        await hooks.disableInherited?.(
+          this,
+          sessionId,
+          {
+            inherited: [...names],
+            on: on.map((i) => i.name),
+            servers: own,
+          },
+          launch.untimed,
+        );
     } catch (error) {
       void this.close(session);
       throw error;

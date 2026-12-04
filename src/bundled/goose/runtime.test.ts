@@ -1409,7 +1409,7 @@ describe("GooseRuntime", () => {
     }
   });
 
-  it("removes an inherited extension the owner turned off, and only one goose has", async () => {
+  it("opens with the inherited extensions the owner turned on that goose has, and its servers", async () => {
     const mcpServers = {
       servers: [
         {
@@ -1421,7 +1421,7 @@ describe("GooseRuntime", () => {
           headers: ["TOKEN"],
         },
       ],
-      disabledInherited: ["nativeprobe", "elsewhere"],
+      enabledInherited: ["nativeprobe", "elsewhere"],
     };
     const { deliver, goose, spawn } = setup({
       mcpServers,
@@ -1429,11 +1429,44 @@ describe("GooseRuntime", () => {
     });
     await deliver(message("1", "@Gander hi"));
     await flush(100);
-    expect(goose()?.removed).toEqual(["session-1 nativeprobe"]);
+    const meta = goose()?.opened[0]?._meta as {
+      enabledExtensions?: { name?: string; server?: { name: string } }[];
+    };
+    expect(
+      meta.enabledExtensions?.map((e) => e.name ?? e.server?.name),
+    ).toEqual(["developer", "nativeprobe", "docs", "buzz"]);
+    expect(goose()?.removed).toEqual([]);
     // Values go in the session's server list, never in the process env.
     expect(spawn.mock.calls.some(([, options]) => options?.mcpSlots)).toBe(
       false,
     );
+  });
+
+  it("removes the inherited extensions not turned on, for a stdio server with env", async () => {
+    const mcpServers = {
+      servers: [
+        {
+          name: "docs",
+          enabled: true,
+          slot: "00000000000000a1",
+          transport: "stdio",
+          command: "docs",
+          args: [],
+          env: ["TOKEN"],
+        },
+      ],
+      enabledInherited: ["nativeprobe"],
+    };
+    const { deliver, goose } = setup({
+      mcpServers,
+      extensions: ["nativeprobe", "kept"],
+    });
+    await deliver(message("1", "@Gander hi"));
+    await flush(100);
+    expect(goose()?.opened[0]?._meta).not.toHaveProperty("enabledExtensions");
+    expect(goose()?.removed).toContain("session-1 kept");
+    expect(goose()?.removed).not.toContain("session-1 nativeprobe");
+    expect(goose()?.removed).not.toContain("session-1 developer");
   });
 
   it("tells the agent and its owner which of its servers failed, never one of goose's own of its name", async () => {
@@ -1451,7 +1484,7 @@ describe("GooseRuntime", () => {
           server("docs", "00000000000000a1"),
           server("kept", "00000000000000b2"),
         ],
-        disabledInherited: [],
+        enabledInherited: [],
       },
       extensions: ["kept"],
       extensionErrors: {
@@ -1475,6 +1508,7 @@ describe("GooseRuntime", () => {
     const enabled = async (mcpPaused?: string) => {
       const { deliver, goose } = setup({
         ...(mcpPaused && { mcpPaused }),
+        mcpServers: { servers: [], enabledInherited: ["nativeprobe"] },
         extensions: ["nativeprobe"],
       });
       await deliver(message("1", "@Gander hi"));
@@ -1491,7 +1525,7 @@ describe("GooseRuntime", () => {
       )?.enabledExtensions?.map((e) => e.name ?? e.server?.name);
     };
     expect(await enabled("paused")).toEqual(["developer", "buzz"]);
-    expect(await enabled()).toBeUndefined();
+    expect(await enabled()).toEqual(["developer", "nativeprobe", "buzz"]);
   });
 
   it("keeps the extensions a goose listed at its start, however many sessions open in it", async () => {
@@ -1504,8 +1538,8 @@ describe("GooseRuntime", () => {
     await flush(100);
     const prints = await Promise.all(runtime.nativeMcp(self));
     expect(prints).toHaveLength(1);
-    expect(prints[0]).toContain("nativeprobe");
-    expect(prints[0]).not.toContain("added");
+    expect(JSON.stringify(prints[0])).toContain("nativeprobe");
+    expect(JSON.stringify(prints[0])).not.toContain("added");
     goose()?.exit(0);
     await flush(100);
     expect(runtime.nativeMcp(self)).toEqual([]);

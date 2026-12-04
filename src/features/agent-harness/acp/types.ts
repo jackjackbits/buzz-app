@@ -190,12 +190,16 @@ export type McpServer = Readonly<{
   headers: HostMcpServer["headers"];
 }>;
 
+/** A server of the harness's own config: its name, and its definition as
+ * the harness takes it back, when it has one. */
+export type InheritedServer = Readonly<{ name: string; extension?: unknown }>;
+
 /** An agent's own MCP servers for a session, values included, and the
- * names of servers from the harness's own config to turn off. `strict`
+ * names of servers from the harness's own config to turn on. `strict`
  * runs only Buzz's tools: none of either, and none of the harness's own. */
 export type AcpMcp = Readonly<{
   servers: readonly Readonly<Record<string, unknown> & { name: string }>[];
-  disabledInherited: readonly string[];
+  enabledInherited: readonly string[];
   strict?: boolean;
   /** Takes the servers the harness says failed to start, by name, with
    * why, and gives back those to tell the agent about. */
@@ -248,19 +252,29 @@ export type AcpHooks = Readonly<{
       tags?: Readonly<Record<string, string>>;
       /** Only the Buzz tools: the harness loads none of its own. */
       strict?: boolean;
+      /** The agent's servers the session is sent. */
+      servers?: AcpMcp["servers"];
+      /** The servers of the harness's own config the list turns on. */
+      inherited?: readonly InheritedServer[];
     }>,
   ): Record<string, unknown>;
-  /** The names of the servers the harness's own config has, which win over
-   * an agent's server of the same name. */
+  /** The servers the harness's own config has, which win over an agent's
+   * server of the same name. */
   inheritedServers?(
     process: AcpProcess,
     untimed?: boolean,
-  ): Promise<readonly string[]>;
-  /** Turns off servers from the harness's own config in a new session. */
+  ): Promise<readonly InheritedServer[]>;
+  /** Turns off, in a new session, the servers of the harness's own config
+   * (`inherited`, by name) that `on` doesn't name, given the agent's
+   * `servers` it was sent. */
   disableInherited?(
     process: AcpProcess,
     sessionId: string,
-    names: readonly string[],
+    launch: Readonly<{
+      inherited: readonly string[];
+      on: readonly string[];
+      servers: AcpMcp["servers"];
+    }>,
     untimed?: boolean,
   ): Promise<void>;
   /** Appends `text` to a new session's system prompt; a throw closes it.

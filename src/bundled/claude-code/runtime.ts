@@ -2,7 +2,6 @@ import { readSubthread } from "../../features/relay/subthread";
 import {
   mcpFingerprint,
   mcpGeneration,
-  mcpPaused,
   startList,
 } from "../../features/agents/mcp-servers";
 import { type ClaudeReads, claudeChanged, claudeSnapshot } from "./inherited";
@@ -372,8 +371,25 @@ export class ClaudeRuntime {
     if (this.target || !readFile) return {};
     const resolve = this.host.resolveDirectory?.bind(this.host);
     return {
-      nativeMcp: async (cwd: string) =>
-        (await claudeSnapshot(readFile, cwd, resolve)).print,
+      nativeMcp: (cwd: string) => claudeSnapshot(readFile, cwd, resolve),
+    };
+  }
+  /** Where a local process's copies of Claude Code's own servers go: a file
+   * in Buzz's private folder, which only the user can open. */
+  private mcpFile() {
+    const { privateFolder, writeFile, removeFile } = this.host;
+    if (this.target || !privateFolder || !writeFile || !removeFile) return {};
+    return {
+      mcpFile: async (config: Readonly<Record<string, unknown>>) => {
+        const folder = await privateFolder.call(this.host, "claude-code-mcp");
+        const path = `${folder}/${crypto.randomUUID()}.json`;
+        await writeFile.call(
+          this.host,
+          path,
+          new TextEncoder().encode(JSON.stringify(config)),
+        );
+        return { path, remove: () => removeFile.call(this.host, path) };
+      },
     };
   }
   /** Whether any of this agent's running processes started with other MCP
@@ -409,7 +425,12 @@ export class ClaudeRuntime {
   constructor(
     private readonly host: Pick<
       Host,
-      "spawn" | "resolveDirectory" | "readFile"
+      | "spawn"
+      | "resolveDirectory"
+      | "readFile"
+      | "privateFolder"
+      | "writeFile"
+      | "removeFile"
     > & {
       /** The host's typed calls, built once: history read with them is kept
        * for them and shared with the agents' usage. Absent on an execution
@@ -2560,6 +2581,7 @@ export class ClaudeRuntime {
         return {
           ...where(entry.config),
           ...this.nativeMcp(),
+          ...this.mcpFile(),
           cwd,
           ...(gate
             ? {
@@ -2593,7 +2615,6 @@ export class ClaudeRuntime {
                     )
                   ).servers.map((i) => i.name),
                 ),
-                strictMcp: mcpPaused(entry.config),
               }
             : {}),
           hook: (session, event, input) =>

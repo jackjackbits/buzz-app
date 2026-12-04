@@ -1411,7 +1411,7 @@ it("keeps a team's imported members when the team cannot be saved, and changes n
 it("saves MCP servers without config sync for a type with no synced settings", async () => {
   const { service } = await setup();
   await service.create({ type: "example/echo", name: "Echo" });
-  const list: McpList = { servers: [], disabledInherited: ["tools"] };
+  const list: McpList = { servers: [], enabledInherited: ["tools"] };
   await service.setMcp(bot, list);
   expect(
     (service.find(bot)?.config as { mcpServers?: unknown } | undefined)

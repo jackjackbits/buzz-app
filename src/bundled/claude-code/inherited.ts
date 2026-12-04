@@ -1,5 +1,6 @@
-// The MCP servers in Claude Code's own user config, which its agents run too
-// (a strict launch never does). Claude keeps user-scope servers in
+// The MCP servers in Claude Code's own user config, which the owner can turn
+// on for an agent: every launch is strict, and is given the definitions of
+// those turned on. Claude keeps user-scope servers in
 // `~/.claude.json`, local-scope ones under that file's `projects[<folder>]`,
 // and a project's in its `.mcp.json`.
 import type { McpInherited } from "../../features/agents/mcp-servers";
@@ -75,6 +76,9 @@ export const claudeUserConfig = (readFile: ReadFile) =>
 
 export type ClaudeSnapshot = Readonly<{
   servers: readonly McpInherited[];
+  /** Each server's definition as its config has it, secrets included, by
+   * name: for a launch's `--mcp-config`, never a print. */
+  definitions: Readonly<Record<string, unknown>>;
   /** The servers' definitions, without secrets; undefined when a file
    * couldn't be parsed. */
   print: string | undefined;
@@ -91,7 +95,7 @@ export async function claudeSnapshot(
   resolve?: (path: string) => Promise<string>,
   user?: Promise<unknown>,
 ): Promise<ClaudeSnapshot> {
-  if (!readFile) return { servers: [], print: "[]" };
+  if (!readFile) return { servers: [], definitions: {}, print: "[]" };
   const [mine, project, folder] = await Promise.all([
     user ?? claudeUserConfig(readFile),
     cwd ? json(readFile, ".mcp.json", cwd) : undefined,
@@ -108,11 +112,22 @@ export async function claudeSnapshot(
     [project, "From this project's .mcp.json"],
     [mine, "From your Claude Code config"],
   ] as const;
+  // The names the folder's local scope turned off, as Claude's own toggle
+  // does; one marked `disabled` is off too. Either still takes its name.
+  const off = (local as { disabledMcpServers?: unknown } | undefined)
+    ?.disabledMcpServers;
   const seen = new Set<string>();
+  const definitions: Record<string, unknown> = {};
   const servers = tables.flatMap(([config, source]) =>
-    Object.keys(table(config)).flatMap((name) => {
+    Object.entries(table(config)).flatMap(([name, server]) => {
       if (seen.has(name)) return [];
       seen.add(name);
+      if (
+        (server as { disabled?: unknown } | null)?.disabled === true ||
+        (Array.isArray(off) && off.includes(name))
+      )
+        return [];
+      definitions[name] = server;
       return [{ name, source }];
     }),
   );
@@ -127,7 +142,7 @@ export async function claudeSnapshot(
           ),
           toggles(local),
         ]);
-  return { servers, print };
+  return { servers, definitions, print };
 }
 
 /** The inherited servers alone. */

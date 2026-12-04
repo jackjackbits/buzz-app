@@ -61,7 +61,9 @@ function sessions(
     /** The host refuses every process, as at its process limit. */
     full: boolean;
     room: () => Promise<boolean>;
-    nativeMcp: (cwd: string) => Promise<string | undefined>;
+    nativeMcp: NonNullable<
+      Parameters<typeof ClaudeProcess.start>[1]["nativeMcp"]
+    >;
     mcp: { list: McpList; statuses: Record<string, unknown>[] };
   }> = {},
 ) {
@@ -171,7 +173,11 @@ const answered = (
 
 it("keeps the MCP config a process read at spawn, a spare's too, and lists only running ones", async () => {
   let config = "spare-time";
-  const nativeMcp = async () => config;
+  const nativeMcp = async () => ({
+    servers: [],
+    definitions: {},
+    print: config,
+  });
   const { pool, spare, live } = withSpare({ nativeMcp });
   spare.warm({ cwd: "/work", model: "opus", nativeMcp });
   await flush();
@@ -509,7 +515,7 @@ it("starts each message with the servers that failed to start", async () => {
         headers: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   const statuses = [{ name: "docs", status: "failed", error: "refused" }];
   const agent = { pubkey: "cd".repeat(32), relay: "wss://relay" };

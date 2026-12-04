@@ -1,11 +1,11 @@
 // goose starts a loaded session's saved extensions as they were, before
 // Buzz can change them, so a session resumes only on the MCP setup it was
-// started on: the agent's list, whether it is strict, goose's own
-// extension config, and which values the agent's servers have here. Any
+// started on: the agent's list, whether it is strict, the extensions of
+// goose's own config it turned on, and which values the agent's servers have here. Any
 // change leaves it for a new session. Values themselves are never hashed:
 // a counter says they changed.
 import { mcpGeneration } from "../../features/agents/mcp-servers";
-import type { GooseProcess } from "./goose";
+import { type GooseProcess, NOT_OFFERED } from "./goose";
 
 const KEY = "buzz.goose.mcp-prints.v1";
 /** Prints kept, newest last; older sessions start new. */
@@ -64,30 +64,44 @@ async function nativeDefinitions(goose: Pick<GooseProcess, "request">) {
     });
 }
 
-/** The extensions goose's own config loads, which its agents run too, and
- * a print of their definitions without secrets, from one listing. */
+/** The extensions goose's own config loads, which the owner can turn on for
+ * an agent, and their definitions without secrets, from one listing. */
 export async function nativeSnapshot(goose: Pick<GooseProcess, "request">) {
-  const own = await nativeDefinitions(goose);
+  const definitions = await nativeDefinitions(goose);
   return {
-    servers: own.flatMap((e) => {
+    servers: definitions.flatMap((e) => {
       const { configKey, enabled } = e as {
         configKey?: unknown;
         enabled?: unknown;
       };
-      return typeof configKey === "string" && enabled === true
+      return typeof configKey === "string" &&
+        enabled === true &&
+        !NOT_OFFERED.has(configKey)
         ? [{ name: configKey, source: "From your goose config" }]
         : [];
     }),
-    print: JSON.stringify(own),
+    definitions,
   };
 }
 
-/** goose's own extensions' print; undefined when they can't be listed,
- * which is not the same as none. */
+/** goose's own extensions' definitions; undefined when they can't be
+ * listed, which is not the same as none. */
 export const nativePrint = (goose: Pick<GooseProcess, "request">) =>
   nativeSnapshot(goose).then(
-    ({ print }) => print,
+    ({ definitions }): readonly unknown[] | undefined => definitions,
     () => undefined,
+  );
+
+/** A print of the definitions of the extensions `on` turns on, so a change
+ * to one that's off changes nothing the agent runs. */
+export const printOn = (
+  definitions: readonly unknown[],
+  on: readonly string[],
+) =>
+  JSON.stringify(
+    definitions.filter((e) =>
+      on.includes((e as { configKey?: string }).configKey ?? ""),
+    ),
   );
 
 /** The MCP setup a session for the agent would start on now. */
@@ -97,8 +111,11 @@ export async function mcpPrint(
   /** The list a launch uses now, from `mcpFingerprint`. */
   list: unknown,
   strict: boolean,
+  /** The extensions of goose's own config the list turns on. */
+  on: readonly string[],
 ): Promise<string> {
-  const own = strict ? [] : await nativeDefinitions(goose);
+  const own =
+    strict || !on.length ? "[]" : printOn(await nativeDefinitions(goose), on);
   const text = JSON.stringify([
     list ?? null,
     strict,

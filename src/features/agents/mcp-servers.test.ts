@@ -40,24 +40,24 @@ const list: McpList = {
       headers: [],
     },
   ],
-  disabledInherited: ["github"],
+  enabledInherited: ["github"],
 };
 describe("mcpStatus", () => {
   it("reads the list a resolve kept, and none as empty", () => {
     expect(mcpStatus({ mcpServers: list })).toEqual({ ok: true, list });
-    expect(startList({})).toEqual({ servers: [], disabledInherited: [] });
+    expect(startList({})).toEqual({ servers: [], enabledInherited: [] });
     expect(mcpFingerprint({})).toBeNull();
   });
 
   it("starts none of a paused or malformed list, and says why", () => {
     for (const config of [
       { mcpServers: list, mcpPaused: NOT_OWNERS },
-      { mcpServers: { servers: [{ name: "x" }], disabledInherited: [] } },
+      { mcpServers: { servers: [{ name: "x" }], enabledInherited: [] } },
     ]) {
       expect(mcpStatus(config).ok).toBe(false);
       expect(startList(config, ["github"])).toEqual({
         servers: [],
-        disabledInherited: [],
+        enabledInherited: [],
       });
       expect(mcpPaused(config)).toBe(true);
       expect(mcpFingerprint(config)).toBe("paused");
@@ -70,7 +70,7 @@ describe("mcpStatus", () => {
       mcpFingerprint({ mcpServers: list, model: "b" }),
     );
     expect(mcpFingerprint({ mcpServers: list })).not.toBe(
-      mcpFingerprint({ mcpServers: { ...list, disabledInherited: [] } }),
+      mcpFingerprint({ mcpServers: { ...list, enabledInherited: [] } }),
     );
   });
 });
@@ -79,10 +79,10 @@ describe("launch", () => {
   it("leaves out turned-off servers and names the harness already has", () => {
     expect(launchList(list, ["docs", "github"])).toEqual({
       servers: [],
-      disabledInherited: ["github"],
+      enabledInherited: ["github"],
     });
     expect(launchList(list).servers.map((s) => s.name)).toEqual(["docs"]);
-    expect(launchList(list).disabledInherited).toEqual([]);
+    expect(launchList(list).enabledInherited).toEqual([]);
   });
 
   it("gives Claude Code only references to values", () => {

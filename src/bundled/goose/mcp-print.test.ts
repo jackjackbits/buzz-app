@@ -19,7 +19,7 @@ const http = (value: string, url = "https://probe.test") => ({
   headers: [{ name: "Authorization", value }],
 });
 const print = (server: Record<string, unknown>, extra = {}) =>
-  mcpPrint(listing(server, extra) as never, "agent", {}, false);
+  mcpPrint(listing(server, extra) as never, "agent", {}, false, ["probe"]);
 
 describe("mcpPrint", () => {
   it("changes with a native definition but not with a secret value", async () => {
@@ -44,7 +44,13 @@ describe("mcpPrint", () => {
     };
     await nativePrint(goose as never);
     await print(http("one"));
-    await mcpPrint(goose as never, "agent", {}, false);
+    await mcpPrint(goose as never, "agent", {}, false, ["probe"]);
     expect(timeouts).toEqual([undefined, undefined]);
+  });
+
+  it("changes with no extension the agent hasn't turned on", async () => {
+    const off = (url: string) =>
+      mcpPrint(listing(http("one", url)) as never, "agent", {}, false, []);
+    expect(await off("https://one.test")).toBe(await off("https://two.test"));
   });
 });

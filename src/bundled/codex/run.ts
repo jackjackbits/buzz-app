@@ -56,9 +56,7 @@ export const codexRun = (
     transports: ["stdio", "http"],
     label: "Codex",
     note: "Codex picks up changes to its own config on its next message.",
-    inherited: async (agent) => ({
-      servers: await runtime.inheritedMcp(agent),
-    }),
+    inherited: (agent) => runtime.inheritedMcp(agent),
   },
   syncedSettings: {
     schema: syncedSettingsSchema,

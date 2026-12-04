@@ -5577,7 +5577,7 @@ it("gives Pi the agent's MCP servers, again only when they change", async () => 
         headers: [],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   // From the owner, whom the turn answers.
   const mention = (id: string, text: string) => ({
@@ -5624,7 +5624,7 @@ it("gives Pi the agent's MCP servers, again only when they change", async () => 
     // The same list and values keep their key, so Pi keeps its servers.
     expect(two?.params.mcp).toEqual(one?.params.mcp);
     // An emptied list has no key, so Pi closes them.
-    const none = { servers: [], disabledInherited: [] };
+    const none = { servers: [], enabledInherited: [] };
     expect(await turn("4", none)).toEqual({ ok: true });
     expect(f.host.requests("open")[2]?.params.mcp).toEqual({
       key: "",
@@ -5652,7 +5652,7 @@ it("keeps a newer MCP list sent while an older one's values were read", async ()
         env: ["TOKEN"],
       },
     ],
-    disabledInherited: [],
+    enabledInherited: [],
   };
   // Another revision of the list, so a launch's key changes.
   const next = (command: string) => ({
@@ -5688,7 +5688,7 @@ it("keeps a newer MCP list sent while an older one's values were read", async ()
     use(next("older-mcp"));
     const older = open();
     await reading.promise;
-    use({ servers: [], disabledInherited: [] });
+    use({ servers: [], enabledInherited: [] });
     const newer = open();
     slow.resolve({});
     await Promise.all([older, newer]);

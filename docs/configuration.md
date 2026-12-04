@@ -166,7 +166,7 @@ An agent's own MCP servers sync as `mcpServers` in its settings revision
 (kind 45010):
 
 ```json
-{ "servers": [...], "disabledInherited": ["<name>"] }
+{ "servers": [...], "enabledInherited": ["<name>"] }
 ```
 
 Each server is `{ "name", "enabled", "slot", "transport": "stdio", "command",
@@ -176,8 +176,8 @@ hex digits; a device keeps the values under
 `BUZZMCP_<SLOT>_<hex of the name>` in its credential store, and they never
 sync. Each slot's values are their own credential store item, and a small
 index item lists the agent's slots, so sign-out can find and erase them all.
-`disabledInherited` names the servers from the harness's own config that the
-owner turned off.
+`enabledInherited` names the servers from the harness's own config that the
+owner turned on; the rest stay off, so an empty or missing list starts none.
 
 Any member of the agent's config channel, the agent included, can publish its
 settings. So a device starts the list only from a revision the agent's owner

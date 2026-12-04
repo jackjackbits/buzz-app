@@ -236,7 +236,7 @@ async function mcpOf(
   handle: AgentHandle | undefined,
 ): Promise<AcpMcp> {
   if (!handle || mcpPaused(saved))
-    return { servers: [], disabledInherited: [], strict: true };
+    return { servers: [], enabledInherited: [], strict: true };
   const list = startList(saved);
   const values = list.servers.length ? await mcpValues(handle.pubkey) : {};
   return {

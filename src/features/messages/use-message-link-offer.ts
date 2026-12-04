@@ -17,10 +17,14 @@ export function useMessageLinkOffer(
     if (!offer || settled === offer) return;
     if (!root) {
       if (!awaitingRoot) return;
-      // A reply can be ready independently of its root on older relays.
+      // A reply can be ready before its root, as in a side tab that still has
+      // to read the thread. Wait while the reader is checking: a reader that
+      // settles without a verified root stops checking, which ends the wait
+      // and lets the ordinary reveal go ahead. `remaining()` stops short of
+      // the visit's deadline, so that reveal still has time to commit.
       const timeout = setTimeout(
         () => setSettled(() => offer),
-        Math.min(250, offer.remaining()),
+        offer.remaining(),
       );
       return () => clearTimeout(timeout);
     }

@@ -71,23 +71,6 @@ export type ClaudeSnapshot = Readonly<{
   print: (on: readonly string[]) => string | undefined;
 }>;
 
-/** Where Claude Code reads managed servers, by OS, as its docs give them. */
-const MANAGED = [
-  "/Library/Application Support/ClaudeCode/managed-mcp.json",
-  "/etc/claude-code/managed-mcp.json",
-  "C:\\Program Files\\ClaudeCode\\managed-mcp.json",
-];
-
-/** The managed config: the first of `MANAGED` this OS has. Another OS's
- * path can't be read here, so a file that can't be read counts as absent. */
-async function claudeManaged(readFile: ReadFile): Promise<unknown> {
-  for (const path of MANAGED) {
-    const config = await json(readFile, path);
-    if (config) return config;
-  }
-  return undefined;
-}
-
 const PLUGIN_ROOT = `$${"{CLAUDE_PLUGIN_ROOT}"}`;
 
 /** `value` with every `${CLAUDE_PLUGIN_ROOT}` in its strings made `root`,
@@ -158,10 +141,10 @@ async function claudePlugins(
   return servers;
 }
 
-/** The servers in managed `managed-mcp.json`, in `~/.claude.json` and, for a session in `cwd`, its local
+/** The servers in `~/.claude.json` and, for a session in `cwd`, its local
  * scope there (keyed by the folder's absolute path, which `resolve` gives)
  * and that project's `.mcp.json`. A name in more than one is listed once,
- * from the first: managed, then as Claude Code ranks the rest, local, then
+ * from the first, as Claude Code ranks them: local, then
  * project, then user.
  * `user` is a shared read of `~/.claude.json`. */
 export async function claudeSnapshot(
@@ -171,8 +154,7 @@ export async function claudeSnapshot(
   user?: Promise<unknown>,
 ): Promise<ClaudeSnapshot> {
   if (!readFile) return { servers: [], definitions: {}, print: () => "[]" };
-  const [managed, mine, project, folder] = await Promise.all([
-    claudeManaged(readFile),
+  const [mine, project, folder] = await Promise.all([
     user ?? claudeUserConfig(readFile),
     cwd ? json(readFile, ".mcp.json", cwd) : undefined,
     cwd && resolve ? resolve(cwd).catch(() => undefined) : undefined,
@@ -185,13 +167,12 @@ export async function claudeSnapshot(
       : undefined;
   const plugins = await claudePlugins(readFile, cwd, folder);
   const tables = [
-    [managed, "From your organization's managed Claude Code config"],
     [local, "From your Claude Code config for this folder"],
     [project, "From this project's .mcp.json"],
     [mine, "From your Claude Code config"],
     [{ mcpServers: plugins }, "From a Claude Code plugin"],
   ] as const;
-  const PROJECT = 2;
+  const PROJECT = 1;
   // The names the folder's local scope turned off, as Claude's own toggle
   // does, with its list for `.mcp.json` servers; one marked `disabled` is off
   // too. Each is left out, and hides any server of its name ranked below.

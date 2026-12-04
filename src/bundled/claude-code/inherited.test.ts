@@ -36,24 +36,6 @@ describe("claudeInherited", () => {
     ]);
   });
 
-  it("lists the organization's managed servers first, from whichever OS path has them", async () => {
-    const managed = async (path: string, options?: { cwd?: string }) => {
-      if (path === "/etc/claude-code/managed-mcp.json")
-        return new TextEncoder().encode(
-          JSON.stringify({ mcpServers: { corp: { url: "https://corp" } } }),
-        );
-      if (path.includes("Program Files")) throw new Error("Invalid path");
-      return readFile(path, options);
-    };
-    const snapshot = await claudeSnapshot(managed, "~/work", resolve);
-    expect(snapshot.servers[0]).toEqual({
-      name: "corp",
-      source: "From your organization's managed Claude Code config",
-    });
-    expect(snapshot.definitions.corp).toEqual({ url: "https://corp" });
-    expect(snapshot.print(["corp"])).toBeDefined();
-  });
-
   it("leaves out a project server the folder's local scope turned off", async () => {
     const off = async (path: string, options?: { cwd?: string }) =>
       path === "~/.claude.json"

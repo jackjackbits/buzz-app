@@ -119,19 +119,27 @@ export async function claudeSnapshot(
     [project, "From this project's .mcp.json"],
     [mine, "From your Claude Code config"],
   ] as const;
+  const PROJECT = 2;
   // The names the folder's local scope turned off, as Claude's own toggle
-  // does; one marked `disabled` is off too. Either still takes its name.
-  const off = (local as { disabledMcpServers?: unknown } | undefined)
-    ?.disabledMcpServers;
+  // does, with its list for `.mcp.json` servers; one marked `disabled` is off
+  // too. Each is left out, and hides any server of its name ranked below.
+  const names = (v: unknown) => (Array.isArray(v) ? v : []);
+  const l = (local ?? {}) as {
+    disabledMcpServers?: unknown;
+    disabledMcpjsonServers?: unknown;
+  };
+  const off = names(l.disabledMcpServers);
+  const offProject = names(l.disabledMcpjsonServers);
   const seen = new Set<string>();
   const definitions: Record<string, unknown> = {};
-  const servers = tables.flatMap(([config, source]) =>
+  const servers = tables.flatMap(([config, source], at) =>
     Object.entries(table(config)).flatMap(([name, server]) => {
       if (seen.has(name)) return [];
       seen.add(name);
       if (
         (server as { disabled?: unknown } | null)?.disabled === true ||
-        (Array.isArray(off) && off.includes(name))
+        off.includes(name) ||
+        (at === PROJECT && offProject.includes(name))
       )
         return [];
       definitions[name] = server;

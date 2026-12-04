@@ -2591,9 +2591,12 @@ export class ClaudeRuntime {
         const cwd = folder || workspace;
         const handle = entry.handle;
         const sections = sectionsOf(handle, key);
+        // Read once: for the names the agent's servers can't take, and for
+        // the definitions the process copies.
+        const snapshot = this.nativeMcp().nativeMcp?.(cwd);
         return {
           ...where(entry.config),
-          ...this.nativeMcp(),
+          ...(snapshot ? { nativeMcp: () => snapshot } : {}),
           ...this.mcpFile(),
           cwd,
           ...(gate
@@ -2620,13 +2623,7 @@ export class ClaudeRuntime {
             ? {
                 mcp: startList(
                   entry.config,
-                  (
-                    await claudeSnapshot(
-                      this.host.readFile?.bind(this.host),
-                      cwd,
-                      resolve,
-                    )
-                  ).servers.map((i) => i.name),
+                  ((await snapshot)?.servers ?? []).map((i) => i.name),
                 ),
               }
             : {}),

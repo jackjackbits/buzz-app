@@ -192,7 +192,12 @@ export type McpServer = Readonly<{
 
 /** A server of the harness's own config: its name, and its definition as
  * the harness takes it back, when it has one. */
-export type InheritedServer = Readonly<{ name: string; extension?: unknown }>;
+export type InheritedServer = Readonly<{
+  name: string;
+  extension?: unknown;
+  /** Starts as configured only from the harness's own config, not as sent. */
+  local?: boolean;
+}>;
 
 /** An agent's own MCP servers for a session, values included, and the
  * names of servers from the harness's own config to turn on. `strict`
@@ -272,7 +277,7 @@ export type AcpHooks = Readonly<{
     sessionId: string,
     launch: Readonly<{
       inherited: readonly string[];
-      on: readonly string[];
+      on: readonly InheritedServer[];
       servers: AcpMcp["servers"];
     }>,
     untimed?: boolean,

@@ -1988,6 +1988,7 @@ describe("resuming a saved session", () => {
       disableInherited: async (...args) => GOOSE.disableInherited?.(...args),
     };
     const kept = { type: "mcp", server: { name: "kept", command: "kept" } };
+    const tom = { type: "platform", name: "tom" };
     const goose = (removeError?: (key: string) => unknown) =>
       fakeHarness({
         answer: (method, params) =>
@@ -1998,29 +1999,40 @@ describe("resuming a saved session", () => {
                     { configKey: "kept", enabled: true, extension: kept },
                     { configKey: "other", enabled: true, extension: {} },
                     { configKey: "extensionmanager", enabled: true },
+                    { configKey: "tom", enabled: true, extension: tom },
+                    { configKey: "local", enabled: true, extension: {} },
                     { configKey: "off", enabled: false },
                   ],
                 },
               }
-            : method === "_goose/unstable/session/extensions/list"
+            : method === "_goose/unstable/config/read"
               ? {
                   result: {
-                    extensions: [
-                      "kept",
-                      "other",
-                      "docs",
-                      "buzz",
-                      "Plugin Docs",
-                    ].map((name) => ({
-                      extensionKey: name.replace(" ", "").toLowerCase(),
-                    })),
+                    value: {
+                      kept: { cmd: "kept", envs: {} },
+                      local: { cmd: "local", envs: { MODE: "x" } },
+                    },
                   },
                 }
-              : method === "_goose/unstable/session/extensions/remove"
-                ? removeError
-                  ? { error: removeError(String(params.extensionKey)) }
-                  : { result: {} }
-                : undefined,
+              : method === "_goose/unstable/session/extensions/list"
+                ? {
+                    result: {
+                      extensions: [
+                        "kept",
+                        "other",
+                        "docs",
+                        "buzz",
+                        "Plugin Docs",
+                      ].map((name) => ({
+                        extensionKey: name.replace(" ", "").toLowerCase(),
+                      })),
+                    },
+                  }
+                : method === "_goose/unstable/session/extensions/remove"
+                  ? removeError
+                    ? { error: removeError(String(params.extensionKey)) }
+                    : { result: {} }
+                  : undefined,
       });
     const withEnv = {
       name: "docs",
@@ -2050,7 +2062,7 @@ describe("resuming a saved session", () => {
       expect(removed(harness)).toEqual([]);
     });
 
-    it("leaves out a switched-on goose built-in its config doesn't list, never sending null", async () => {
+    it("sends a switched-on goose built-in once, as goose's config has it, and never null", async () => {
       const harness = goose();
       const acp = await start(harness, {}, GOOSE_MCP);
       await acp.open({
@@ -2058,7 +2070,7 @@ describe("resuming a saved session", () => {
         systemPrompt: "",
         mcp: {
           servers: [{ name: "docs", type: "http", url: "https://docs.test" }],
-          enabledInherited: ["todo", "kept"],
+          enabledInherited: ["todo", "tom", "kept"],
         },
       });
       const [opened] = harness.sent("session/new");
@@ -2066,8 +2078,30 @@ describe("resuming a saved session", () => {
         opened?.params?._meta as { enabledExtensions?: unknown[] }
       )?.enabledExtensions;
       expect(listed).toContainEqual(kept);
+      expect(
+        listed?.filter((e) => JSON.stringify(e) === JSON.stringify(tom)),
+      ).toHaveLength(1);
       expect(listed).not.toContain(null);
       expect(listed).not.toContain(undefined);
+    });
+
+    it("opens with goose's own config for an extension turned on with inline envs, removing the rest", async () => {
+      const harness = goose();
+      const acp = await start(harness, {}, GOOSE_MCP);
+      await acp.open({
+        cwd: "/work",
+        systemPrompt: "",
+        mcp: {
+          servers: [{ name: "docs", type: "http", url: "https://docs.test" }],
+          enabledInherited: ["local", "kept"],
+        },
+      });
+      const [opened] = harness.sent("session/new");
+      expect(opened?.params?._meta).not.toHaveProperty("enabledExtensions");
+      const gone = removed(harness);
+      expect(gone).toContain("other");
+      expect(gone).not.toContain("local");
+      expect(gone).not.toContain("kept");
     });
 
     it("opens with the config extensions turned on and the agent's servers, never extensionmanager", async () => {

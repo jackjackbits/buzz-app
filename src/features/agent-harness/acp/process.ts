@@ -545,7 +545,7 @@ export class AcpProcess {
           sessionId,
           {
             inherited: [...names],
-            on: on.map((i) => i.name),
+            on,
             servers: own,
           },
           launch.untimed,

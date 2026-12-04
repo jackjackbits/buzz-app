@@ -54,6 +54,22 @@ describe("claudeInherited", () => {
     expect(snapshot.print(["corp"])).toBeDefined();
   });
 
+  it("leaves out a project server the folder's local scope turned off", async () => {
+    const off = async (path: string, options?: { cwd?: string }) =>
+      path === "~/.claude.json"
+        ? new TextEncoder().encode(
+            JSON.stringify({
+              projects: {
+                "/home/me/work": { disabledMcpjsonServers: ["db"] },
+              },
+            }),
+          )
+        : readFile(path, options);
+    expect(
+      (await claudeInherited(off, "~/work", resolve)).map((i) => i.name),
+    ).toEqual(["shared"]);
+  });
+
   it("reads only the user's without a project or files", async () => {
     expect((await claudeInherited(readFile)).map((i) => i.name)).toEqual([
       "github",

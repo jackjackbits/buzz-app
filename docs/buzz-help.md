@@ -308,8 +308,8 @@ if that desktop app is up and running.
   always runs its developer tools and never offers its Extension Manager. A
   goose agent whose own command server has environment variables starts
   goose's extensions with the session and then removes the ones that are off.
-  If a server you add has the same name as one in the harness's config, even
-  one the config turns off, Buzz asks you to rename yours.
+  If a server you add has the same name as one listed there, or as one
+  Codex's config turns off, Buzz asks you to rename yours.
 - Claude Code and goose read their own config when a process starts. If you
   change it while an agent is running, the MCP servers section says so when
   you open it and offers **Restart agent**. Codex picks up changes to its own

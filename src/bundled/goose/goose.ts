@@ -17,6 +17,7 @@ import { codeOf, errorMessage } from "../../features/agent-harness/acp/steps";
 import type { HostProcessOptions } from "../../features/host/service";
 import type {
   AcpHooks,
+  InheritedServer,
   ServeMcp,
   Spawn,
 } from "../../features/agent-harness/acp/types";
@@ -150,10 +151,41 @@ export async function configExtensions(
   );
 }
 
-/** Whether `enabledExtensions` can carry the agent's servers: v1.61.0
- * refuses a stdio one's env there, and ignores `mcpServers` beside it. */
-const selects = (servers: readonly Readonly<Record<string, unknown>>[]) =>
-  !servers.some((s) => Array.isArray(s.env) && s.env.length);
+/** Whether `enabledExtensions` can carry the agent's servers and the
+ * extensions turned `on`: v1.61.0 refuses a stdio server's env there, ignores
+ * `mcpServers` beside it, and its list of an extension drops inline `envs`
+ * and `cwd`, which goose's config gives only when it loads the extension. */
+const selects = (
+  servers: readonly Readonly<Record<string, unknown>>[],
+  on: readonly InheritedServer[],
+) =>
+  !servers.some((s) => Array.isArray(s.env) && s.env.length) &&
+  !on.some((i) => i.local);
+
+/** The extensions in goose's config with inline `envs` or a `cwd`. */
+async function local(
+  goose: Pick<AcpProcess, "request">,
+  untimed?: boolean,
+): Promise<ReadonlySet<string>> {
+  const { value } = (await goose.request(
+    "_goose/unstable/config/read",
+    { key: "extensions", isSecret: false },
+    untimed ? undefined : REQUEST_TIMEOUT_MS,
+  )) as { value?: unknown };
+  const set = (v: unknown) =>
+    v !== undefined &&
+    v !== null &&
+    v !== "" &&
+    !(typeof v === "object" && !Object.keys(v).length);
+  return new Set(
+    Object.entries(value && typeof value === "object" ? value : {})
+      .filter(([, e]) => {
+        const x = (e ?? {}) as { envs?: unknown; cwd?: unknown };
+        return set(x.envs) || set(x.cwd);
+      })
+      .map(([key]) => key),
+  );
+}
 
 export const GOOSE: AcpHooks = {
   label: "goose",
@@ -209,9 +241,10 @@ export const GOOSE: AcpHooks = {
         }
       : // Any other session's too, with the extensions of goose's config
         // the owner turned on and the agent's servers. One whose stdio
-        // server has env opens with goose's own instead, and
-        // `disableInherited` removes those not turned on.
-        selects(servers)
+        // server has env, or an extension turned on has inline `envs` or a
+        // `cwd`, opens with goose's own instead, and `disableInherited`
+        // removes those not turned on.
+        selects(servers, inherited)
         ? {
             enabledExtensions: [
               DEVELOPER,
@@ -230,14 +263,24 @@ export const GOOSE: AcpHooks = {
     // Indexed by goose, so `session/list` finds the session by them.
     ...(tags ? { tags } : {}),
   }),
-  inheritedServers: async (goose, untimed) => [
-    ...GOOSE_RESERVED.map((name) => ({ name })),
-    // Only those `session/new` loads: one `enabled: false` leaves its name
-    // to the agent's servers.
-    ...(await configExtensions(goose, untimed))
-      .filter((e) => e.enabled)
-      .map((e) => ({ name: e.configKey, extension: e.extension })),
-  ],
+  inheritedServers: async (goose, untimed) => {
+    const [extensions, carried] = await Promise.all([
+      configExtensions(goose, untimed),
+      local(goose, untimed),
+    ]);
+    return [
+      ...GOOSE_RESERVED.map((name) => ({ name })),
+      // Only those `session/new` loads: one `enabled: false` leaves its name
+      // to the agent's servers.
+      ...extensions
+        .filter((e) => e.enabled)
+        .map((e) => ({
+          name: e.configKey,
+          extension: e.extension,
+          ...(carried.has(e.configKey) ? { local: true } : {}),
+        })),
+    ];
+  },
   disableInherited: async (
     goose,
     sessionId,
@@ -245,11 +288,11 @@ export const GOOSE: AcpHooks = {
     untimed,
   ) => {
     // A session `enabledExtensions` opened has only what it lists.
-    if (selects(servers)) return;
+    if (selects(servers, on)) return;
     const kept = new Set(
       [
         "developer",
-        ...on.filter((n) => !NOT_OFFERED.has(n)),
+        ...on.map((i) => i.name).filter((n) => !NOT_OFFERED.has(n)),
         ...servers.map((s) => s.name),
         TOOL_SERVER,
       ].map(extensionKey),

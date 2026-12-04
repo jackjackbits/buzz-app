@@ -71,7 +71,7 @@ export type ClaudeSnapshot = Readonly<{
   print: (on: readonly string[]) => string | undefined;
 }>;
 
-const PLUGIN_ROOT = `$${"{CLAUDE_PLUGIN_ROOT}"}`;
+const PLUGIN_ROOT = `\${CLAUDE_PLUGIN_ROOT}`;
 
 /** `value` with every `${CLAUDE_PLUGIN_ROOT}` in its strings made `root`,
  * as Claude Code expands a plugin's definitions. */

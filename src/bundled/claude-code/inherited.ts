@@ -88,6 +88,76 @@ async function claudeManaged(readFile: ReadFile): Promise<unknown> {
   return undefined;
 }
 
+const PLUGIN_ROOT = `$${"{CLAUDE_PLUGIN_ROOT}"}`;
+
+/** `value` with every `${CLAUDE_PLUGIN_ROOT}` in its strings made `root`,
+ * as Claude Code expands a plugin's definitions. */
+function rooted(value: unknown, root: string): unknown {
+  if (typeof value === "string") return value.replaceAll(PLUGIN_ROOT, root);
+  if (Array.isArray(value)) return value.map((v) => rooted(v, root));
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, rooted(v, root)]),
+    );
+  return value;
+}
+
+/** The MCP servers of the Claude Code plugins enabled for `folder`, named as
+ * Claude names them, `plugin:<plugin>:<server>`. Claude keeps these in files
+ * it doesn't document, so any that can't be read or parsed gives none. */
+async function claudePlugins(
+  readFile: ReadFile,
+  cwd?: string,
+  folder?: string,
+): Promise<Record<string, unknown>> {
+  const settings = await Promise.all([
+    json(readFile, "~/.claude/settings.json"),
+    ...(cwd
+      ? [
+          json(readFile, ".claude/settings.json", cwd),
+          json(readFile, ".claude/settings.local.json", cwd),
+        ]
+      : []),
+  ]);
+  const installed = await json(
+    readFile,
+    "~/.claude/plugins/installed_plugins.json",
+  );
+  if (!installed || settings.includes(null)) return {};
+  const enabled: Record<string, unknown> = Object.assign(
+    {},
+    ...settings.map(
+      (s) => (s as { enabledPlugins?: object } | undefined)?.enabledPlugins,
+    ),
+  );
+  const plugins = (installed as { plugins?: unknown }).plugins;
+  if (!plugins || typeof plugins !== "object") return {};
+  const servers: Record<string, unknown> = {};
+  for (const [id, installs] of Object.entries(plugins)) {
+    if (enabled[id] !== true || !Array.isArray(installs)) continue;
+    // The user's install, or one for this project.
+    const install = installs.find(
+      (i) => i?.scope === "user" || (folder && i?.projectPath === folder),
+    ) as { installPath?: unknown } | undefined;
+    const root = install?.installPath;
+    if (typeof root !== "string") return {};
+    const [file, manifest] = await Promise.all([
+      json(readFile, `${root}/.mcp.json`),
+      json(readFile, `${root}/.claude-plugin/plugin.json`),
+    ]);
+    if (file === null || manifest === null) return {};
+    const inline = (manifest as { mcpServers?: unknown } | undefined)
+      ?.mcpServers;
+    const name = id.split("@")[0];
+    for (const [server, definition] of Object.entries({
+      ...table(file),
+      ...(inline && typeof inline === "object" ? inline : {}),
+    }))
+      servers[`plugin:${name}:${server}`] = rooted(definition, root);
+  }
+  return servers;
+}
+
 /** The servers in managed `managed-mcp.json`, in `~/.claude.json` and, for a session in `cwd`, its local
  * scope there (keyed by the folder's absolute path, which `resolve` gives)
  * and that project's `.mcp.json`. A name in more than one is listed once,
@@ -113,11 +183,13 @@ export async function claudeSnapshot(
     folder && projects && Object.hasOwn(projects, folder)
       ? projects[folder]
       : undefined;
+  const plugins = await claudePlugins(readFile, cwd, folder);
   const tables = [
     [managed, "From your organization's managed Claude Code config"],
     [local, "From your Claude Code config for this folder"],
     [project, "From this project's .mcp.json"],
     [mine, "From your Claude Code config"],
+    [{ mcpServers: plugins }, "From a Claude Code plugin"],
   ] as const;
   const PROJECT = 2;
   // The names the folder's local scope turned off, as Claude's own toggle

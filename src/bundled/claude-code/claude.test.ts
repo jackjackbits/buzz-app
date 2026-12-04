@@ -1222,7 +1222,11 @@ it("starts none of Claude's own MCP servers but those the agent turned on, from 
       mcp: { servers: [], enabledInherited },
       nativeMcp: async () => ({
         servers: [],
-        definitions: { github, other: { command: "other" } },
+        definitions: {
+          github,
+          other: { command: "other" },
+          "plugin:tools:db": { command: "/plugins/tools/db" },
+        },
         print: () => "",
       }),
       mcpFile: async (config) => {
@@ -1240,8 +1244,10 @@ it("starts none of Claude's own MCP servers but those the agent turned on, from 
   expect(none).not.toContain("/private/mcp.json");
   expect(one).toContain("--strict-mcp-config");
   expect(one?.[one.indexOf("/private/mcp.json") - 1]).toBe("--mcp-config");
-  // Copied as the config has it; no value reaches the command line.
+  // Copied as the config has it; no value reaches the command line. A
+  // plugin's server, which strict mode keeps from starting itself, too.
   expect(written).toEqual([{ mcpServers: { github } }]);
+  expect(one?.join(" ")).not.toContain("/plugins/tools/db");
   expect(one?.join(" ")).not.toContain("s3cret");
   expect(one).not.toContain("--disallowedTools");
   processes[1]?.exit(0);

@@ -70,6 +70,64 @@ describe("claudeInherited", () => {
     ).toEqual(["shared"]);
   });
 
+  describe("plugins", () => {
+    const ROOT = `$${"{CLAUDE_PLUGIN_ROOT}"}`;
+    const disk = (extra: Record<string, unknown> = {}) => ({
+      ...files,
+      "~/.claude/settings.json": {
+        enabledPlugins: { "tools@market": true, "off@market": false },
+      },
+      "~/.claude/plugins/installed_plugins.json": {
+        version: 2,
+        plugins: {
+          "tools@market": [{ scope: "user", installPath: "/p/tools" }],
+          "off@market": [{ scope: "user", installPath: "/p/off" }],
+        },
+      },
+      "/p/tools/.mcp.json": {
+        mcpServers: { db: { command: `${ROOT}/db`, args: [`${ROOT}/x`] } },
+      },
+      "/p/off/.mcp.json": { mcpServers: { gone: { command: "gone" } } },
+      ...extra,
+    });
+    const reading =
+      (on: Record<string, unknown>, broken?: string) =>
+      async (path: string, options?: { cwd?: string }) => {
+        const key = options?.cwd ? `${options.cwd}/${path}` : path;
+        if (key === broken) return new TextEncoder().encode("{");
+        if (!(key in on)) throw new Error("No such file");
+        return new TextEncoder().encode(JSON.stringify(on[key]));
+      };
+
+    it("lists an enabled plugin's servers by Claude's name for them, its root expanded", async () => {
+      const snapshot = await claudeSnapshot(reading(disk()), "~/work", resolve);
+      expect(snapshot.servers.at(-1)).toEqual({
+        name: "plugin:tools:db",
+        source: "From a Claude Code plugin",
+      });
+      expect(snapshot.definitions["plugin:tools:db"]).toEqual({
+        command: "/p/tools/db",
+        args: ["/p/tools/x"],
+      });
+      expect(snapshot.definitions).not.toHaveProperty("plugin:off:gone");
+    });
+
+    it.each([
+      "~/.claude/plugins/installed_plugins.json",
+      "~/.claude/settings.json",
+      "/p/tools/.mcp.json",
+    ])("lists no plugin server when %s can't be parsed", async (broken) => {
+      const snapshot = await claudeSnapshot(
+        reading(disk(), broken),
+        "~/work",
+        resolve,
+      );
+      expect(
+        snapshot.servers.filter((s) => s.name.startsWith("plugin:")),
+      ).toEqual([]);
+    });
+  });
+
   it("reads only the user's without a project or files", async () => {
     expect((await claudeInherited(readFile)).map((i) => i.name)).toEqual([
       "github",

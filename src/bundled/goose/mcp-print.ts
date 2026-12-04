@@ -5,7 +5,7 @@
 // change leaves it for a new session. Values themselves are never hashed:
 // a counter says they changed.
 import { mcpGeneration } from "../../features/agents/mcp-servers";
-import { type GooseProcess, NOT_OFFERED } from "./goose";
+import { type GooseProcess, NOT_OFFERED, REQUEST_TIMEOUT_MS } from "./goose";
 
 const KEY = "buzz.goose.mcp-prints.v1";
 /** Prints kept, newest last; older sessions start new. */
@@ -51,9 +51,7 @@ async function nativeDefinitions(goose: Pick<GooseProcess, "request">) {
   const { extensions } = (await goose.request(
     "_goose/unstable/config/extensions/list",
     {},
-    // Only cached: a deadline here would stop goose over a check nothing
-    // waits on.
-    undefined,
+    REQUEST_TIMEOUT_MS,
   )) as { extensions?: unknown[] };
   return (extensions ?? [])
     .map((e) => named(e))

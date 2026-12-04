@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { mcpPrint, nativePrint } from "./mcp-print";
+import { mcpPrint } from "./mcp-print";
 
 const listing = (server: Record<string, unknown>, extra = {}) => ({
   request: async () => ({
@@ -32,20 +32,6 @@ describe("mcpPrint", () => {
     expect(
       await print({ name: "probe", command: "probe", args: ["--a"] }),
     ).not.toBe(await print({ name: "probe", command: "probe", args: ["--b"] }));
-  });
-
-  it("lists goose's own extensions without a deadline, as a stall there must not stop goose", async () => {
-    const timeouts: unknown[] = [];
-    const goose = {
-      request: async (_method: string, _params: unknown, timeout?: number) => {
-        timeouts.push(timeout);
-        return { extensions: [] };
-      },
-    };
-    await nativePrint(goose as never);
-    await print(http("one"));
-    await mcpPrint(goose as never, "agent", {}, false, ["probe"]);
-    expect(timeouts).toEqual([undefined, undefined]);
   });
 
   it("changes with no extension the agent hasn't turned on", async () => {

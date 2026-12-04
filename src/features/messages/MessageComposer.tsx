@@ -4523,9 +4523,9 @@ function Composer({
         )}
       <ComposerDockSlot dockRef={composerView ? dockRef : undefined}>
         {active && !editing.target && !submission ? outside.strip : null}
-        {/* Mounted with the composer, so a retained conversation keeps its
+        {/* Not tied to presentation, so a retained conversation keeps its
             toasts while another is shown. */}
-        {!submission ? (
+        {!submission && notice.element ? (
           <div className={toastLine.line} data-composer-toast-line="">
             {notice.element}
           </div>

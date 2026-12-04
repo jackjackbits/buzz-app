@@ -379,7 +379,7 @@ it("signs in with a downloaded candidate and retests it without downloading agai
     status: { state: "signed-out", version: "0.169.0" },
     notice: "Codex 0.169.0 was downloaded. Sign in again to finish setup.",
   });
-  // Neither background updates nor another Install click repeat the download.
+  // Background updates and another Install click retest it, not download it.
   await setup.update(true);
   await setup.run("install");
   await expect(setup.installed(new AbortController().signal)).rejects.toThrow(
@@ -388,7 +388,7 @@ it("signs in with a downloaded candidate and retests it without downloading agai
   expect(state.fetched).toHaveLength(1);
   await setup.run("login");
   expect(state.logins).toEqual(["0.169.0"]);
-  expect(state.servers).toHaveLength(2);
+  expect(state.servers).toHaveLength(4);
   expect(state.servers.every((server) => server.ended)).toBe(true);
   expect(state.used).toEqual(["0.169.0"]);
   expect(state.fetched).toHaveLength(1);
@@ -454,6 +454,24 @@ it("keeps a cancelled candidate sign-in retryable without activation", async () 
   await setup.run("login");
   expect(disk.state.used).toEqual(["0.169.0"]);
   expect(disk.state.fetched).toHaveLength(1);
+});
+
+it("activates a pending candidate once its sign-in is fixed outside Buzz", async () => {
+  const { spawn, request, state, store } = releases("0.169.0", {
+    authError: REFRESH_ERROR,
+  });
+  const setup = new CodexSetup(spawn, request, store);
+  await setup.run("install");
+  expect(state.used).toEqual([]);
+  state.authError = undefined;
+  await setup.update(true);
+  expect(state.used).toEqual(["0.169.0"]);
+  expect(state.fetched).toHaveLength(1);
+  expect(state.logins).toEqual([]);
+  expect(setup.snapshot().status).toEqual({
+    state: "ready",
+    version: "0.169.0",
+  });
 });
 
 it("does not activate a candidate whose retest finishes after a cancel", async () => {

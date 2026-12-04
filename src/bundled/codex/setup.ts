@@ -295,7 +295,7 @@ export class CodexSetup {
    * without a copy is left without one: the download is large. */
   update(needed: boolean) {
     const spawn = this.spawn;
-    if (!spawn || this.state.running || this.pending) return Promise.resolve();
+    if (!spawn || this.state.running) return Promise.resolve();
     // Held from the first check: until it answers, there may be no copy.
     return this.hold(
       (async () => {
@@ -428,7 +428,8 @@ export class CodexSetup {
   /** Downloads the latest release, checks it against its published checksum,
    * tests it, and only then makes it the one new sessions start. */
   private async install(spawn: Spawn) {
-    if (this.pending) return;
+    if (this.pending)
+      return this.testAndUse(spawn, this.pending.version, this.pending.current);
     const releases = this.releases;
     if (!this.request || !releases)
       throw new Error("Codex downloads need the desktop app");

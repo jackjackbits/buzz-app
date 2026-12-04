@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  MCP_SETTLE_MS,
   untilMcpSettled,
   clearMcpFailures,
   claudeServers,
@@ -140,6 +141,21 @@ describe("start failures", () => {
     expect(changed).toHaveLength(2);
     stop();
   });
+});
+
+it("stops waiting at the time limit for servers that never settle", async () => {
+  vi.useFakeTimers();
+  try {
+    let settled = false;
+    const waiting = untilMcpSettled(() => true).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(MCP_SETTLE_MS);
+    await waiting;
+    expect(settled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("stops waiting for servers to settle as soon as the turn is given up", async () => {

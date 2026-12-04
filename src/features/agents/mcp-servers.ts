@@ -418,13 +418,18 @@ export async function untilMcpSettled(
     abort = () => reject(signal?.reason);
     signal?.addEventListener("abort", abort, { once: true });
   });
+  // A synchronous `starting` wins every race, so the time limit is a flag.
+  let done = false;
   const over = new Promise<false>((resolve) => {
-    deadline = setTimeout(resolve, MCP_SETTLE_MS, false);
+    deadline = setTimeout(() => {
+      done = true;
+      resolve(false);
+    }, MCP_SETTLE_MS);
   });
   const settled = Promise.race([over, aborted]);
   settled.catch(() => undefined);
   try {
-    while (await Promise.race([starting(), settled]))
+    while (!done && (await Promise.race([starting(), settled])))
       await Promise.race([
         new Promise((resolve) => {
           poll = setTimeout(resolve, 250);
